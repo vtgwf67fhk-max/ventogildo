@@ -87,6 +87,7 @@ h2.sec i{width:12px;height:12px;border-radius:3px;background:var(--ipe);flex:non
 .grid .v.r-bom,.grid .v.r-forte,.grid .v.r-tempo{color:#fff}
 .grid .g{font-weight:700;color:var(--forte);font-size:13px}
 .grid .c{font-weight:700;color:var(--cpt);font-size:13px}
+.grid .k{font-weight:700;color:var(--ink);opacity:.7;font-size:13px}
 .grid .cl{display:grid;gap:2px}
 .grid .cl s{display:block;height:5px;border-radius:3px;background:var(--fraco);overflow:hidden}
 .grid .cl u{display:block;height:100%;background:var(--cloud)}
@@ -216,6 +217,7 @@ async function loadJSON(){
   try{const r=await fetch('historico.json?v='+Date.now());if(r.ok)H=await r.json()}catch(e){}
 }
 const kAj=(id,src)=>{const a=H?.ajuste?.[id]?.[src];return useAj&&a&&a.usar&&a.k?a.k:1};
+const MOD=id=>{const m=H?.modelo?.[id];return useAj&&m&&m.usar?m:null};
 const MEDF={paranoa:'estação do INMET em Brasília (A001, em terra, a uns 8 km do lago)','lagoa-formosa':'estação Pontal da Lagoa (Windguru 16542)'};
 const wAt=(d,t)=>{if(!d.w)return null;if(d.w[t])return d.w[t];const b=pdate(t.slice(0,10)).getTime()+(+t.slice(11,13))*36e5;for(const o of[-1,1]){const k=key(new Date(b+o*36e5));if(d.w[k])return d.w[k]}return null};
 async function loadCP(s,force){
@@ -263,16 +265,18 @@ function hour(s,t){
   const kc=kAj(s.id,'c'),kw=kAj(s.id,'w');
   const cw0=c?.ws??null,ws0=w?.ws??null,cw=cw0==null?null:cw0*kc,ws=ws0==null?null:ws0*kw,neb=c?.neb,pp=c?.pp,wg=w?.wg==null?null:w.wg*kw,wd=w?.wd??null;
   const sky=neb==null?null:neb>=80?'fechado':neb>=50?'nublado':neb>=20?'parcial':'limpo';
-  const okC=cw!=null&&cw>=s.min,okW=ws!=null&&ws>=s.min;
+  const okC=cw!=null&&cw>=s.min,okW=ws!=null&&ws>=s.min,mo=MOD(s.id);
+  const v=cw0!=null&&ws0!=null?(mo?mo.a*cw0+mo.b*ws0:(cw+ws)/2):(cw??ws);
   const reasons=[];let r;
   if(wg!=null&&wg>s.max)r='forte';
+  else if(mo&&cw0!=null&&ws0!=null)r=v>=s.min?'bom':v>=s.min-3?'quase':'fraco';
   else if((okC&&(okW||ws==null))||(okW&&cw==null))r='bom';
   else if(okC||okW){r='quase';reasons.push(okC?'só o CPTEC dá vento':'só o Windguru dá vento')}
   else if(Math.max(cw??0,ws??0)>=s.min-3)r='quase';
   else r='fraco';
   if(r==='bom'&&sky==='fechado'){r='quase';reasons.push('céu fechado')}
   if(r==='bom'&&pp>=70){r='quase';reasons.push('chuva provável')}
-  return{t,h:+t.slice(11,13),cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
+  return{t,h:+t.slice(11,13),v,mo:!!mo,cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
 }
 const SKY={limpo:'Céu limpo',parcial:'Poucas nuvens',nublado:'Nublado',fechado:'Céu fechado'};
 function days(s){
@@ -285,7 +289,7 @@ function days(s){
     for(const x of hrs){if(x.r==='bom'&&x.h>=7&&x.h<=18){run=run?{...run,b:x.h,xs:[...run.xs,x]}:{a:x.h,b:x.h,xs:[x]};if(!best||run.xs.length>best.xs.length)best=run}else run=null}
     let near=null,nr=null;
     if(!best)for(const x of hrs){if(x.r==='quase'&&x.h>=7&&x.h<=18){nr=nr?{...nr,b:x.h,xs:[...nr.xs,x]}:{a:x.h,b:x.h,xs:[x]};if(!near||nr.xs.length>near.xs.length)near=nr}else nr=null}
-    const peak=hrs.filter(x=>x.h>=7&&x.h<=18).reduce((a,x)=>!a||Math.max(x.cw??0,x.ws??0)>Math.max(a.cw??0,a.ws??0)?x:a,null);
+    const peak=hrs.filter(x=>x.h>=7&&x.h<=18).reduce((a,x)=>!a||(x.v??0)>(a.v??0)?x:a,null);
     const storm=hrs.some(x=>x.storm||(x.pp>=70));
     out.push({ds,hrs,best,near,peak,storm});
   }
@@ -296,11 +300,11 @@ const mx=(xs,k)=>xs.reduce((a,x)=>x[k]!=null&&(a==null||x[k]>a)?x[k]:a,null);
 const avg=(xs,k='cw')=>{const v=xs.map(x=>x[k]).filter(v=>v!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
 const mid=xs=>{const v=xs.filter(x=>x.wd!=null);return v.length?v[v.length>>1].wd:null};
 function verdict(y){
-  if(y.best){const xs=y.best.xs,wd=mid(xs);return{r:'bom',t:`Velejável ${win(y.best)}${wd!=null?' · '+card(wd):''}`,cw:avg(xs),w:avg(xs,'ws'),g:mx(xs,'wg'),wd}}
-  if(y.near){const xs=y.near.xs,rs=[...new Set(xs.flatMap(x=>x.reasons))];return{r:'quase',t:`No limite ${win(y.near)}${rs.length?' · '+rs.join(', '):''}`,cw:avg(xs),w:avg(xs,'ws'),g:mx(xs,'wg')}}
+  if(y.best){const xs=y.best.xs,wd=mid(xs);return{r:'bom',t:`Velejável ${win(y.best)}${wd!=null?' · '+card(wd):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg'),wd}}
+  if(y.near){const xs=y.near.xs,rs=[...new Set(xs.flatMap(x=>x.reasons))];return{r:'quase',t:`No limite ${win(y.near)}${rs.length?' · '+rs.join(', '):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg')}}
   const p=y.peak;if(!p)return{r:'fraco',t:'Sem dados'};
   if(p.r==='forte')return{r:'forte',t:`Rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
-  return{r:'fraco',t:`Fraco · pico ${r0(Math.max(p.cw??0,p.ws??0))} nós às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
+  return{r:'fraco',t:`Fraco · pico ${r0(p.v)} nós às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
 }
 function nextGood(s){for(const y of days(s)){const v=verdict(y);if(v.r==='bom')return{y,v}}return null}
 
@@ -329,7 +333,7 @@ function heroHTML(){
   if(!top){
     const s=spot(),y=days(s)[0],v=y?verdict(y):null;
     return`<section class="hero"><div class="wrap"><p class="k">Próximos 5 dias · todos os spots</p><h2>Sem janela boa para wingfoil</h2>
-      <p class="k">Nenhum horário com CPTEC e Windguru acima de ${esc(s.min)} nós de média, sem céu fechado e sem chuva provável.${v?` Hoje em ${esc(s.name)}: ${esc(v.t.toLowerCase())}.`:''}</p>
+      <p class="k">Nenhum horário com ${MOD(s.id)?'a previsão final':'CPTEC e Windguru'} acima de ${esc(s.min)} nós de média, sem céu fechado e sem chuva provável.${v?` Hoje em ${esc(s.name)}: ${esc(v.t.toLowerCase())}.`:''}</p>
       <div class="others">${rows}</div></div>${CITY}</section><div class="tiles" aria-hidden="true"></div>`;
   }
   const{y,v,s}=top;
@@ -337,8 +341,8 @@ function heroHTML(){
     <p class="k">Melhor janela · próximos 5 dias</p>
     <h2>${esc(dname(y.ds))}, ${esc(win(y.best).replace('das ','').replace('às ',''))}</h2>
     <p class="k">${esc(s.name)}</p>
-    <div class="best"><div><span class="n">${r0(v.cw)}</span><small>nós CPTEC</small></div><div class="g"><span class="n" style="color:#ffe1a8">${r0(v.w)}</span><small>nós Windguru</small></div><div class="g"><span class="n">${r0(v.g)}</span><small>nós rajada</small></div>${v.wd!=null?`<div class="g"><span class="n">${esc(card(v.wd))}</span><small>direção</small></div>`:''}</div>
-    <span class="agree">${kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?'Corrigido pela estação · ':''}CPTEC e Windguru concordam · ${esc(SKY[y.best.xs[0].sky]||'nebulosidade sem dados')}</span>
+    <div class="best"><div><span class="n">${r0(v.f)}</span><small>nós previsão final</small></div><div class="g"><span class="n" style="color:#ffe1a8">${r0(v.cw)}/${r0(v.w)}</span><small>CPTEC / Windguru</small></div><div class="g"><span class="n">${r0(v.g)}</span><small>nós rajada</small></div>${v.wd!=null?`<div class="g"><span class="n">${esc(card(v.wd))}</span><small>direção</small></div>`:''}</div>
+    <span class="agree">${MOD(s.id)?'Previsão aprendida com a estação · ':kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?'Corrigido pela estação · CPTEC e Windguru concordam · ':'CPTEC e Windguru concordam · '}${esc(SKY[y.best.xs[0].sky]||'nebulosidade sem dados')}</span>
     <div class="others">${rows}</div>
   </div>${CITY}</section><div class="tiles" aria-hidden="true"></div>`;
 }
@@ -347,7 +351,8 @@ function gridHTML(y){
   const xs=y.hrs,c=xs.length,cells=(lab,f)=>`<span class="l">${lab}</span>`+xs.map(f).join('');
   return`<div class="grid" style="--c:${c}">
     ${cells('',x=>`<span class="h">${x.h}h</span>`)}
-    ${cells('CPTEC',x=>`<span class="v r-${x.r}" style="background:${color(x.r)}" title="${esc(RT[x.r]+(x.reasons.length?': '+x.reasons.join(', '):'')+(x.adj?` · sem ajuste: ${r0(x.cw0)} nós`:''))}">${r0(x.cw)}</span>`)}
+    ${cells('Final',x=>`<span class="v r-${x.r}" style="background:${color(x.r)}" title="${esc(RT[x.r]+(x.reasons.length?': '+x.reasons.join(', '):'')+(` · CPTEC ${r0(x.cw)}, Windguru ${r0(x.ws)}`)+(x.mo?' · mistura aprendida':' · média das duas fontes'))}">${r0(x.v)}</span>`)}
+    ${cells('CPTEC',x=>`<span class="k"${x.adj?` title="sem ajuste: ${r0(x.cw0)} nós"`:''}>${r0(x.cw)}</span>`)}
     ${cells('WG',x=>`<span class="c"${x.adj?` title="sem ajuste: ${r0(x.ws0)} nós"`:''}>${r0(x.ws)}</span>`)}
     ${cells('Raj.',x=>`<span class="g">${r0(x.wg)}</span>`)}
     ${cells('Dir.',x=>`<span class="dir" title="vento de ${esc(card(x.wd))}${x.wd!=null?' ('+Math.round(x.wd)+'°)':''}">${x.wd!=null?arrow(x.wd,13)+`<b>${card(x.wd)}</b>`:'–'}</span>`)}
@@ -367,7 +372,7 @@ function prevHTML(){
   const mg=s.cp?`https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${encodeURIComponent(s.cp.id)}.png?v=${nonce}`:'';
   return heroHTML()+`<main><div class="wrap">
     <h2 class="sec"><i></i>${esc(s.name)}</h2>
-    <p class="sub">Velejável quando CPTEC e Windguru passam de ${esc(s.min)} nós de vento médio, a rajada do Windguru fica abaixo de ${esc(s.max)} nós, sem céu fechado e sem chuva provável. Se só uma fonte der vento, fica no limite.${d.noW?' Este spot não tem Windguru: vale só o CPTEC.':''}${d.noC?' Este spot não tem CPTEC: vale só o Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Valores em nós; chuva em %.${kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?` <b>Números corrigidos pelo que a estação mediu (CPTEC ×${f1(kAj(s.id,'c'))}, Windguru ×${f1(kAj(s.id,'w'))}).</b>`:''}</p>
+    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura o CPTEC e o Windguru com os pesos que ele aprendeu comparando com a estação. Velejável quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média do CPTEC e do Windguru, até o app ter dias suficientes para aprender. Velejável quando as duas fontes passam de ${esc(s.min)} nós de vento médio,`} a rajada do Windguru fica abaixo de ${esc(s.max)} nós, sem céu fechado e sem chuva provável. Se só uma fonte der vento, fica no limite.${d.noW?' Este spot não tem Windguru: vale só o CPTEC.':''}${d.noC?' Este spot não tem CPTEC: vale só o Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Valores em nós; chuva em %.${kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?` <b>Números corrigidos pelo que a estação mediu (CPTEC ×${f1(kAj(s.id,'c'))}, Windguru ×${f1(kAj(s.id,'w'))}).</b>`:''}</p>
     <div class="days">${cards||'<div class="card empty">Buscando previsões…</div>'}</div>
     <div class="key"><span><i style="background:var(--bom)"></i>Velejável</span><span><i style="background:var(--quase)"></i>No limite</span><span><i style="background:var(--fraco)"></i>Fraco</span><span><i style="background:var(--forte)"></i>Forte demais</span></div>
 
@@ -397,12 +402,19 @@ function precHTML(s){
     <div class="bars">${hs.map(h=>{const v=C.media[h]??0;return`<i class="${v>=Math.max(...hs.map(x=>C.media[x]??0))*.85?'hi':''}" style="height:${Math.max(4,v/mxv*100)}%" title="${h}h: média ${f1(v)} nós${C.raj?.[h]!=null?`, rajada ${f1(C.raj[h])}`:''}"></i>`}).join('')}</div>
     <div class="bl">${hs.map(h=>`<span>${h}</span>`).join('')}</div>`}
   return`<h2 class="sec"><i></i>Precisão aqui</h2>
-    <div class="card"><p class="sub" style="margin:0">Todo dia o app compara o pico de vento que cada fonte previu na véspera (entre 9h e 18h) com o pico medido pela ${esc(fonte)}. Com 5 dias comparados, ele passa a corrigir as previsões sozinho.</p>
-    <div class="aj">${SRC.map(box).join('')}</div>
+    <div class="card"><p class="sub" style="margin:0">Todo dia o app compara o pico de vento que cada fonte previu na véspera (entre 9h e 18h) com o pico medido pela ${esc(fonte)}. Com 5 dias comparados, ele aprende quanto confiar em cada fonte e monta a previsão final misturando as duas. A cada dia novo ele refaz a conta e testa se a mistura acerta mais que cada fonte sozinha.</p>
+    <div class="aj">${SRC.map(box).join('')}${modBox(s)}</div>
     ${best?`<p class="sub" style="margin:0">Quem acerta mais aqui: <b>${best}</b>.</p>`:''}
     ${dias.length?`<table class="tb"><thead><tr><th>Dia</th><th>CPTEC</th><th>Windguru</th><th>Medido</th></tr></thead><tbody>${dias.map(d=>`<tr><td>${esc(dshort(d))}</td><td>${r0(P[d].c)}</td><td>${r0(P[d].w)}</td><td><b>${r0(M[d].max)}</b></td></tr>`).join('')}</tbody></table><p class="sub" style="margin:4px 0 0">Pico do dia, em nós.</p>`:`<p class="sub" style="margin:8px 0 0">A primeira comparação aparece amanhã.</p>`}
     <label class="sw"><input type="checkbox" id="ajon"${useAj?' checked':''}> Usar o ajuste nas previsões</label>
     ${clima}</div>`;
+}
+function modBox(s){
+  const m=H?.modelo?.[s.id];
+  const NM={media:'média simples',escala:'pesos por acerto',regressao:'regressão'};
+  if(!m||!m.n)return`<div><small>Previsão final</small><b>—</b><small>começa como a média das duas fontes; aprende a partir de 5 dias comparados</small></div>`;
+  if(!m.usar)return`<div><small>Previsão final · ${m.n} dia(s)</small><b>média</b><small>faltam ${5-m.n} dia(s) para aprender. Até aqui, erro médio: CPTEC ${f1(m.erro_c)}, Windguru ${f1(m.erro_w)}, média ${f1(m.erro_media)} nós</small></div>`;
+  return`<div style="grid-column:1/-1"><small>Previsão final · aprendida com ${m.n} dias · ${NM[m.metodo]||m.metodo}</small><b>${f1(m.a)}×CPTEC + ${f1(m.b)}×WG</b><small>Erro médio em dias que o modelo não tinha visto: <b style="display:inline;font:inherit;font-weight:700">${f1(m.erro)} nós</b>. Só CPTEC: ${f1(m.erro_c)} · só Windguru: ${f1(m.erro_w)} · média simples: ${f1(m.erro_media)}</small></div>`;
 }
 const MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 function histHTML(){

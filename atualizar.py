@@ -57,6 +57,70 @@ def dia(horas, d):
     vals = [horas.get(f"{d}T{h:02d}:00") for h in range(H0, H1 + 1)]
     return vals, max([v for v in vals if v is not None], default=None)
 
+
+# ---------- modelo Ventogildo: mistura aprendida das duas fontes ----------
+def _wfit_scale(xs, ms, ws):
+    den = sum(w * x for x, w in zip(xs, ws))
+    return min(2.0, max(0.5, sum(w * m for m, w in zip(ms, ws)) / den)) if den > 0 else 1.0
+
+def _fit(pares, metodo):
+    """pares: [(c, w, m, peso)]. Devolve (a, b): vento = a*CPTEC + b*Windguru."""
+    if metodo == "media":
+        return 0.5, 0.5
+    C = [p[0] for p in pares]; W = [p[1] for p in pares]; M = [p[2] for p in pares]; P = [p[3] for p in pares]
+    kc, kw = _wfit_scale(C, M, P), _wfit_scale(W, M, P)
+    ec = sum(pp * abs(kc * c - m) for c, m, pp in zip(C, M, P)) / sum(P) + 0.3
+    ew = sum(pp * abs(kw * w - m) for w, m, pp in zip(W, M, P)) / sum(P) + 0.3
+    ic, iw = 1 / ec ** 2, 1 / ew ** 2
+    a0, b0 = kc * ic / (ic + iw), kw * iw / (ic + iw)
+    if metodo == "escala":
+        return a0, b0
+    # regressão ponderada sem intercepto, puxada (ridge) para a solução "escala"
+    lam = 2.0
+    scc = sum(pp * c * c for c, pp in zip(C, P)) + lam
+    sww = sum(pp * w * w for w, pp in zip(W, P)) + lam
+    scw = sum(pp * c * w for c, w, pp in zip(C, W, P))
+    scm = sum(pp * c * m for c, m, pp in zip(C, M, P)) + lam * a0
+    swm = sum(pp * w * m for w, m, pp in zip(W, M, P)) + lam * b0
+    det = scc * sww - scw * scw
+    if det <= 0: return a0, b0
+    a = (scm * sww - swm * scw) / det; b = (swm * scc - scm * scw) / det
+    if a < 0: a, b = 0.0, max(0.0, swm / sww)
+    if b < 0: a, b = max(0.0, scm / scc), 0.0
+    return a, b
+
+def aprender(P, M, hoje):
+    pares = []
+    for d in sorted(P):
+        if d not in M or d >= hoje: continue
+        c, w = P[d].get("c"), P[d].get("w")
+        if c is None or w is None: continue
+        idade = (dt.date.fromisoformat(hoje) - dt.date.fromisoformat(d)).days
+        pares.append((c, w, M[d]["max"], 0.5 ** (idade / 20)))  # dias recentes pesam mais
+    pares = pares[-60:]
+    n = len(pares)
+    out = {"n": n, "metodo": "media", "a": 0.5, "b": 0.5, "usar": False}
+    if n == 0: return out
+    mae = lambda f: sum(p[3] * abs(f(p) - p[2]) for p in pares) / sum(p[3] for p in pares)
+    out["erro_c"] = round(mae(lambda p: p[0]), 1)
+    out["erro_w"] = round(mae(lambda p: p[1]), 1)
+    out["erro_media"] = round(mae(lambda p: (p[0] + p[1]) / 2), 1)
+    if n < 5: return out
+    # validação "deixa um de fora": cada dia é previsto com um modelo que não o viu
+    cands = ["media", "escala"] + (["regressao"] if n >= 12 else [])
+    loo = {}
+    for mt in cands:
+        errs = []
+        for i, p in enumerate(pares):
+            a, b = _fit(pares[:i] + pares[i + 1:], mt)
+            errs.append((p[3], abs(a * p[0] + b * p[1] - p[2])))
+        loo[mt] = sum(w * e for w, e in errs) / sum(w for w, _ in errs)
+    best = min(loo, key=loo.get)
+    a, b = _fit(pares, best)
+    out.update({"metodo": best, "a": round(a, 3), "b": round(b, 3), "usar": True,
+                "erro": round(loo[best], 1), "testes": {k: round(v, 1) for k, v in loo.items()}})
+    return out
+
 def main():
     ent = load(sys.argv[1], {})
     hist = load(sys.argv[2], {}) if len(sys.argv) > 2 else {}
@@ -135,6 +199,7 @@ def main():
             vies = sum(p - m for p, m in pares) / n
             aj[src] = {"n": n, "k": round(k, 3), "erro": round(e0, 1), "erro_aj": round(e1, 1), "vies": round(vies, 1), "usar": n >= 5}
         hist["ajuste"][sid] = aj
+    hist["modelo"] = {sid: aprender(hist["prev"].get(sid, {}), hist["med"].get(sid, {}), hoje.isoformat()) for sid in SPOTS}
     hist["atualizado"] = prev["lido"]
 
     with open(os.path.join(out_dir, "previsao.json"), "w") as f: json.dump(prev, f, separators=(",", ":"))
@@ -155,7 +220,11 @@ def main():
             run = best = 0; ini = None; janela = None
             for h in range(H0, H1 + 1):
                 t = f"{d}T{h:02d}:00"; c = ch.get(t); w = wh.get(t)
-                ok = c is not None and c * kc >= MINIMO and (w is None or w * kw >= MINIMO)
+                mo = hist["modelo"].get(sid, {})
+                if mo.get("usar") and c is not None and w is not None:
+                    ok = mo["a"] * c + mo["b"] * w >= MINIMO  # previsão aprendida
+                else:
+                    ok = c is not None and c * kc >= MINIMO and (w is None or w * kw >= MINIMO)
                 if ok:
                     run += 1; ini = h if run == 1 else ini
                     if run > best: best, janela = run, (ini, h)
