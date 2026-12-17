@@ -186,7 +186,7 @@ const KN=1.943844;
 const CARD=['N','NNE','NE','ENE','L','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
 const card=d=>d==null?'':CARD[Math.round(d/22.5)%16];
 const arrow=(d,sz=16)=>d==null?'':`<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="transform:rotate(${Math.round(d+180)}deg)" role="img" aria-label="de ${card(d)}"><path d="M12 2l6 18-6-4-6 4z" fill="var(--blue2)"/></svg>`;
-const RT={bom:'Pode ir',quase:'Arriscado ir',fraco:'Fique em casa',forte:'Fique em casa · forte demais',tempo:'Fique em casa · tempestade'};
+const RT={bom:'Pode ir',quase:'Arriscado ir',fraco:'Fique em casa',forte:'Arriscado ir · rajada forte demais',tempo:'Fique em casa · tempestade'};
 const H0=7,H1=18;
 
 /* ---------- spots ---------- */
@@ -293,12 +293,10 @@ function hour(s,t){
   const hh=+t.slice(11,13),CL=H?.clima?.[s.id];
   const gfW=ws0!=null&&ws0>=3&&w?.wg!=null?w.wg/ws0:null,gfC=CL?.media?.[hh]>=2&&CL.raj?.[hh]!=null?CL.raj[hh]/CL.media[hh]:null;
   const gf=Math.min(2,Math.max(1.15,gfW??gfC??1.4)),fg=v==null?null:v*gf;
+  // a cor segue o vento médio final: bom = pode ir, perto do mínimo = arriscado, abaixo = fique em casa
   if(fg!=null&&fg>s.max)r='forte';
-  else if(useMo)r=v>=s.min?'bom':v>=s.min-3?'quase':'fraco';
-  else if(have.length&&okS.length>=Math.min(2,have.length))r='bom';
-  else if(okS.length){r='quase';reasons.push('só o '+SRCN[okS[0]]+' dá vento')}
-  else if(Math.max(...have.map(k=>adjd[k]))>=s.min-3)r='quase';
-  else r='fraco';
+  else{const vr=v==null?null:Math.round(v);r=vr==null?'fraco':vr>=s.min?'bom':vr>=s.min-3?'quase':'fraco'}
+  if(r==='quase'&&okS.length)reasons.push(okS.length===1?'só o '+SRCN[okS[0]]+' passa de '+s.min+' nós':'fontes divergem');
   if(r==='bom'&&(sky==='fechado'||sky==='baixas')){r='quase';reasons.push(sky==='baixas'?'muitas nuvens baixas/médias':'céu fechado')}
   if(r==='bom'&&pp>=70){r='quase';reasons.push('chuva provável')}
   return{t,h:+t.slice(11,13),v,fg,gf,mo:!!useMo,rw,rw0,nsrc,cl,cm,ch,cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
@@ -328,13 +326,13 @@ function verdict(y){
   if(y.best){const xs=y.best.xs,wd=mid(xs);return{r:'bom',t:`Pode ir ${win(y.best)}${wd!=null?' · '+card(wd):''}`,cw:avg(xs),w:avg(xs,'ws'),rw:avg(xs,'rw'),f:avg(xs,'v'),g:mx(xs,'fg'),wd}}
   if(y.near){const xs=y.near.xs,rs=[...new Set(xs.flatMap(x=>x.reasons))];return{r:'quase',t:`Arriscado ir ${win(y.near)}${rs.length?' · '+rs.join(', '):''}`,cw:avg(xs),w:avg(xs,'ws'),rw:avg(xs,'rw'),f:avg(xs,'v'),g:mx(xs,'fg')}}
   const p=y.peak;if(!p)return{r:'fraco',t:'Sem dados'};
-  if(p.r==='forte')return{r:'forte',t:`Fique em casa · rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,g:p.fg};
+  if(p.r==='forte')return{r:'forte',t:`Arriscado ir · rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,g:p.fg};
   return{r:'fraco',t:`Fique em casa · pico ${r0(p.v)} nós às ${p.h}h`,cw:p.cw,w:p.ws,g:p.fg};
 }
 function nextGood(s){for(const y of days(s)){const v=verdict(y);if(v.r==='bom')return{y,v}}return null}
 
 /* ---------- views ---------- */
-const COL={bom:'go',quase:'risk',fraco:'stay',forte:'stay',tempo:'stay'};const color=r=>`var(--${COL[r]||'stay'})`;
+const COL={bom:'go',quase:'risk',fraco:'stay',forte:'risk',tempo:'stay'};const color=r=>`var(--${COL[r]||'stay'})`;
 const CITY=`<svg class="city" viewBox="0 0 400 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
 <path d="M0 96C40 90 70 94 110 91S190 88 230 92 330 88 400 93V104H0z" fill="#ffffff1c"/>
 <g fill="#ffffff30"><rect x="300" y="82" width="7" height="12"/><rect x="310" y="78" width="6" height="16"/><rect x="319" y="84" width="9" height="10"/><rect x="60" y="85" width="8" height="9"/><rect x="71" y="82" width="6" height="12"/></g>
@@ -358,7 +356,7 @@ function heroHTML(){
   if(!top){
     const s=spot(),y=days(s)[0],v=y?verdict(y):null;
     return`<section class="hero"><div class="wrap"><p class="k">Próximos 5 dias · todos os spots</p><h2>Fique em casa</h2>
-      <p class="k">Nenhum horário com ${MOD(s.id)?'a previsão final':'pelo menos duas fontes'} acima de ${esc(s.min)} nós de média, sem céu fechado e sem chuva provável.${v?` Hoje em ${esc(s.name)}: ${esc(v.t.toLowerCase())}.`:''}</p>
+      <p class="k">Nenhum horário com a previsão final acima de ${esc(s.min)} nós de média, sem céu fechado e sem chuva provável.${v?` Hoje em ${esc(s.name)}: ${esc(v.t.toLowerCase())}.`:''}</p>
       <div class="others">${rows}</div></div>${CITY}</section><div class="tiles" aria-hidden="true"></div>`;
   }
   const{y,v,s}=top;
@@ -398,7 +396,7 @@ function prevHTML(){
   const mg=s.cp?`https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${encodeURIComponent(s.cp.id)}.png?v=${nonce}`:'';
   return heroHTML()+`<main><div class="wrap">
     <h2 class="sec"><i></i>${esc(s.name)}</h2>
-    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura as fontes com os pesos que ele aprendeu comparando com a estação. Pode ir quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média das fontes, até o app ter dias suficientes para aprender. Pode ir quando pelo menos duas fontes passam de ${esc(s.min)} nós de vento médio,`} a rajada final fica abaixo de ${esc(s.max)} nós, sem muitas nuvens baixas ou médias e sem chuva provável. Se só uma fonte der vento, é arriscado ir. WRF = meteograma do CPTEC (vento e nuvens lidos da imagem); Multi = multimodelo do CPTEC; WG = Windguru. As nuvens por altura vêm do WRF; se faltar, do GFS. Nuvens altas ou céu limpo costumam ajudar o vento; nuvens baixas e médias costumam atrapalhar.${d.noW?' Este spot não tem Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Na linha Final, o número grande é o vento médio e o pequeno embaixo é a rajada. A rajada final usa a proporção entre rajada e vento médio do Windguru naquela hora (ou da estação, se faltar). Valores em nós; chuva em %.</p>
+    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura as fontes com os pesos que ele aprendeu comparando com a estação. Pode ir quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média das fontes, até o app ter dias suficientes para aprender. Pode ir quando ela passa de ${esc(s.min)} nós de vento médio,`} a rajada final fica abaixo de ${esc(s.max)} nós, sem muitas nuvens baixas ou médias e sem chuva provável. Arriscado ir quando a final fica entre ${esc(s.min-3)} e ${esc(s.min)} nós, quando há muitas nuvens baixas ou médias, chuva provável ou rajada forte demais. Fique em casa quando a final fica abaixo de ${esc(s.min-3)} nós. WRF = meteograma do CPTEC (vento e nuvens lidos da imagem); Multi = multimodelo do CPTEC; WG = Windguru. As nuvens por altura vêm do WRF; se faltar, do GFS. Nuvens altas ou céu limpo costumam ajudar o vento; nuvens baixas e médias costumam atrapalhar.${d.noW?' Este spot não tem Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Na linha Final, o número grande é o vento médio e o pequeno embaixo é a rajada. A rajada final usa a proporção entre rajada e vento médio do Windguru naquela hora (ou da estação, se faltar). Valores em nós; chuva em %.</p>
     <div class="days">${cards||'<div class="card empty">Buscando previsões…</div>'}</div>
     <div class="key"><span><i style="background:var(--go)"></i>Pode ir</span><span><i style="background:var(--risk)"></i>Arriscado ir</span><span><i style="background:var(--stay)"></i>Fique em casa</span><span><i style="background:var(--na)"></i>Nuvens altas</span><span><i style="background:var(--nm)"></i>médias</span><span><i style="background:var(--nb)"></i>baixas</span></div>
 

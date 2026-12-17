@@ -264,8 +264,9 @@ def main():
                 vals = {"c": c, "w": w, "r": rh.get(t)}
                 if mo.get("usar") and all(vals.get(f) is not None for f in mo["coef"]):
                     ok = sum(k * vals[f] for f, k in mo["coef"].items()) >= MINIMO  # previsão aprendida
-                else:
-                    ok = c is not None and c * kc >= MINIMO and (w is None or w * kw >= MINIMO)
+                else:  # antes de aprender: média das fontes disponíveis
+                    disp = [x for x in (c * kc if c is not None else None, w * kw if w is not None else None, rh.get(t)) if x is not None]
+                    ok = bool(disp) and sum(disp) / len(disp) >= MINIMO
                 if ok:
                     run += 1; ini = h if run == 1 else ini
                     if run > best: best, janela = run, (ini, h)
