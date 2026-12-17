@@ -40,6 +40,14 @@ def cptec_horas(C):
         out[t.strftime("%Y-%m-%dT%H:00")] = v * KN
     return out
 
+def wrf_horas(R):
+    """{ 'AAAA-MM-DDTHH:00' local: nós } a partir do meteograma WRF"""
+    if not R: return {}
+    d, h = R["run"].split(" ")
+    run = dt.datetime.fromisoformat(d + "T" + h.zfill(2) + ":00").replace(tzinfo=dt.timezone.utc)
+    return {(run + dt.timedelta(hours=i)).astimezone(TZ).strftime("%Y-%m-%dT%H:00"): v * KN
+            for i, v in enumerate(R["vent"]) if v is not None}
+
 def wg_horas(W):
     if not W: return {}
     base = {t: v for t, v in zip(W["t"], W["ws"]) if v is not None}
@@ -58,66 +66,80 @@ def dia(horas, d):
     return vals, max([v for v in vals if v is not None], default=None)
 
 
-# ---------- modelo Ventogildo: mistura aprendida das duas fontes ----------
-def _wfit_scale(xs, ms, ws):
-    den = sum(w * x for x, w in zip(xs, ws))
-    return min(2.0, max(0.5, sum(w * m for m, w in zip(ms, ws)) / den)) if den > 0 else 1.0
+# ---------- modelo Ventogildo: mistura aprendida das fontes ----------
+# Fontes: c = CPTEC multimodelo, w = Windguru, r = WRF do CPTEC (meteograma)
+NOMES = {"c": "CPTEC", "w": "Windguru", "r": "WRF"}
 
-def _fit(pares, metodo):
-    """pares: [(c, w, m, peso)]. Devolve (a, b): vento = a*CPTEC + b*Windguru."""
+def _resolver(A, y):
+    """Resolve A x = y (sistema pequeno) por eliminação de Gauss."""
+    n = len(y); M = [row[:] + [y[i]] for i, row in enumerate(A)]
+    for i in range(n):
+        piv = max(range(i, n), key=lambda r: abs(M[r][i]))
+        if abs(M[piv][i]) < 1e-9: return None
+        M[i], M[piv] = M[piv], M[i]
+        for r in range(n):
+            if r != i:
+                f = M[r][i] / M[i][i]
+                M[r] = [a - f * b for a, b in zip(M[r], M[i])]
+    return [M[i][n] / M[i][i] for i in range(n)]
+
+def _fit(pares, fontes, metodo):
+    """pares: [({fonte: previsto}, medido, peso)]. Devolve {fonte: coeficiente}."""
     if metodo == "media":
-        return 0.5, 0.5
-    C = [p[0] for p in pares]; W = [p[1] for p in pares]; M = [p[2] for p in pares]; P = [p[3] for p in pares]
-    kc, kw = _wfit_scale(C, M, P), _wfit_scale(W, M, P)
-    ec = sum(pp * abs(kc * c - m) for c, m, pp in zip(C, M, P)) / sum(P) + 0.3
-    ew = sum(pp * abs(kw * w - m) for w, m, pp in zip(W, M, P)) / sum(P) + 0.3
-    ic, iw = 1 / ec ** 2, 1 / ew ** 2
-    a0, b0 = kc * ic / (ic + iw), kw * iw / (ic + iw)
+        return {f: 1 / len(fontes) for f in fontes}
+    P = [p[2] for p in pares]; sp = sum(P)
+    k, inv = {}, {}
+    for f in fontes:
+        den = sum(p[2] * p[0][f] for p in pares)
+        k[f] = min(2.0, max(0.5, sum(p[2] * p[1] for p in pares) / den)) if den > 0 else 1.0
+        e = sum(p[2] * abs(k[f] * p[0][f] - p[1]) for p in pares) / sp + 0.3
+        inv[f] = 1 / e ** 2
+    tot = sum(inv.values())
+    base = {f: k[f] * inv[f] / tot for f in fontes}  # pesos por acerto
     if metodo == "escala":
-        return a0, b0
-    # regressão ponderada sem intercepto, puxada (ridge) para a solução "escala"
-    lam = 2.0
-    scc = sum(pp * c * c for c, pp in zip(C, P)) + lam
-    sww = sum(pp * w * w for w, pp in zip(W, P)) + lam
-    scw = sum(pp * c * w for c, w, pp in zip(C, W, P))
-    scm = sum(pp * c * m for c, m, pp in zip(C, M, P)) + lam * a0
-    swm = sum(pp * w * m for w, m, pp in zip(W, M, P)) + lam * b0
-    det = scc * sww - scw * scw
-    if det <= 0: return a0, b0
-    a = (scm * sww - swm * scw) / det; b = (swm * scc - scm * scw) / det
-    if a < 0: a, b = 0.0, max(0.0, swm / sww)
-    if b < 0: a, b = max(0.0, scm / scc), 0.0
-    return a, b
+        return base
+    # regressão ponderada sem intercepto, puxada (ridge) para os pesos por acerto
+    lam = 2.0; F = list(fontes)
+    A = [[sum(p[2] * p[0][i] * p[0][j] for p in pares) + (lam if i == j else 0) for j in F] for i in F]
+    y = [sum(p[2] * p[0][i] * p[1] for p in pares) + lam * base[i] for i in F]
+    x = _resolver(A, y)
+    if x is None or any(v < 0 for v in x):  # coeficiente negativo não faz sentido físico
+        return base
+    return dict(zip(F, x))
 
 def aprender(P, M, hoje):
-    pares = []
+    dias = []
     for d in sorted(P):
         if d not in M or d >= hoje: continue
-        c, w = P[d].get("c"), P[d].get("w")
-        if c is None or w is None: continue
         idade = (dt.date.fromisoformat(hoje) - dt.date.fromisoformat(d)).days
-        pares.append((c, w, M[d]["max"], 0.5 ** (idade / 20)))  # dias recentes pesam mais
-    pares = pares[-60:]
+        dias.append((d, P[d], M[d]["max"], 0.5 ** (idade / 20)))  # dias recentes pesam mais
+    dias = dias[-60:]
+    out = {"n": 0, "metodo": "media", "usar": False, "erros": {}}
+    for f in NOMES:  # erro de cada fonte sozinha, sem ajuste
+        xs = [(p[f], m, w) for _, p, m, w in dias if p.get(f) is not None]
+        if xs: out["erros"][f] = {"n": len(xs), "erro": round(sum(w * abs(v - m) for v, m, w in xs) / sum(w for *_, w in xs), 1)}
+    # usa o maior conjunto de fontes com pelo menos 5 dias completos
+    for fontes in (("c", "w", "r"), ("c", "w"), ("w", "r"), ("c", "r")):
+        pares = [({f: p[f] for f in fontes}, m, w) for _, p, m, w in dias if all(p.get(f) is not None for f in fontes)]
+        if len(pares) >= 5 or fontes == ("c", "w"):
+            break
     n = len(pares)
-    out = {"n": n, "metodo": "media", "a": 0.5, "b": 0.5, "usar": False}
-    if n == 0: return out
-    mae = lambda f: sum(p[3] * abs(f(p) - p[2]) for p in pares) / sum(p[3] for p in pares)
-    out["erro_c"] = round(mae(lambda p: p[0]), 1)
-    out["erro_w"] = round(mae(lambda p: p[1]), 1)
-    out["erro_media"] = round(mae(lambda p: (p[0] + p[1]) / 2), 1)
+    out.update({"n": n, "fontes": list(fontes), "coef": {f: round(1 / len(fontes), 3) for f in fontes}})
+    if n:
+        out["erro_media"] = round(sum(w * abs(sum(v.values()) / len(v) - m) for v, m, w in pares) / sum(w for *_, w in pares), 1)
     if n < 5: return out
     # validação "deixa um de fora": cada dia é previsto com um modelo que não o viu
     cands = ["media", "escala"] + (["regressao"] if n >= 12 else [])
     loo = {}
     for mt in cands:
         errs = []
-        for i, p in enumerate(pares):
-            a, b = _fit(pares[:i] + pares[i + 1:], mt)
-            errs.append((p[3], abs(a * p[0] + b * p[1] - p[2])))
+        for i, (v, m, w) in enumerate(pares):
+            cf = _fit(pares[:i] + pares[i + 1:], fontes, mt)
+            errs.append((w, abs(sum(cf[f] * v[f] for f in fontes) - m)))
         loo[mt] = sum(w * e for w, e in errs) / sum(w for w, _ in errs)
     best = min(loo, key=loo.get)
-    a, b = _fit(pares, best)
-    out.update({"metodo": best, "a": round(a, 3), "b": round(b, 3), "usar": True,
+    cf = _fit(pares, fontes, best)
+    out.update({"metodo": best, "coef": {f: round(c, 3) for f, c in cf.items()}, "usar": True,
                 "erro": round(loo[best], 1), "testes": {k: round(v, 1) for k, v in loo.items()}})
     return out
 
@@ -140,18 +162,34 @@ def main():
         W = ent.get("wg", {}).get(k)
         if W and len(W.get("t", [])) >= 20 and len(W["t"]) == len(W["ws"]) == len(W["wg"]) == len(W["wd"]): prev["wg"][k] = W
         else: falhas.append(f"Windguru {k}")
+    # WRF do CPTEC: lido direto do meteograma (imagem), sem navegador
+    prev["wrf"] = dict(antiga.get("wrf", {}))
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import wrf_meteograma
+        for k in ("2387", "2436"):
+            try: prev["wrf"][k] = wrf_meteograma.ler(k)
+            except Exception as e: falhas.append(f"WRF {k} ({e})")
+    except ImportError:
+        falhas.append("WRF (falta wrf_meteograma.py)")
 
     # ---------- histórico ----------
     hist.setdefault("prev", {}); hist.setdefault("med", {}); hist.setdefault("clima", {})
     amanha = (hoje + dt.timedelta(days=1)).isoformat()
     for sid, s in SPOTS.items():
         ch, wh = cptec_horas(prev["cptec"].get(s["cp"])), wg_horas(prev["wg"].get(s["wg"]))
+        rh = wrf_horas(prev["wrf"].get(s["cp"]))
         P = hist["prev"].setdefault(sid, {})
         for d in (hoje.isoformat(), amanha):
-            if d in P: continue  # guarda só a primeira previsão (feita com antecedência)
+            rv, rm = dia(rh, d)
+            if d in P:  # guarda só a primeira previsão (feita com antecedência)
+                if "r" not in P[d] and rm is not None:
+                    P[d]["r"] = round(rm, 1); P[d]["rh"] = [None if v is None else round(v, 1) for v in rv]
+                continue
             cv, cm = dia(ch, d); wv, wm = dia(wh, d)
             if cm is None and wm is None: continue
             P[d] = {"c": round(cm, 1) if cm is not None else None, "w": wm,
+                    "r": round(rm, 1) if rm is not None else None, "rh": [None if v is None else round(v, 1) for v in rv],
                     "ch": [None if v is None else round(v, 1) for v in cv], "wh": wv,
                     "feito": prev["lido"], "antec": "mesmo dia" if d == hoje.isoformat() else "véspera"}
 
@@ -188,7 +226,7 @@ def main():
     for sid in SPOTS:
         P, M = hist["prev"].get(sid, {}), hist["med"].get(sid, {})
         aj = {}
-        for src in ("c", "w"):
+        for src in ("c", "w", "r"):
             pares = [(P[d][src], M[d]["max"]) for d in sorted(P) if d in M and P[d].get(src) is not None and P[d][src] >= 2][-30:]
             n = len(pares)
             if not n: aj[src] = {"n": 0}; continue
@@ -212,17 +250,20 @@ def main():
         kc = aj["c"]["k"] if aj.get("c", {}).get("usar") else 1
         kw = aj["w"]["k"] if aj.get("w", {}).get("usar") else 1
         ch, wh = cptec_horas(prev["cptec"].get(s["cp"])), wg_horas(prev["wg"].get(s["wg"]))
+        rh = wrf_horas(prev["wrf"].get(s["cp"]))
         picos = []
         for i in range(3):
             d = (hoje + dt.timedelta(days=i)).isoformat()
             _, cm = dia(ch, d); _, wm = dia(wh, d)
-            picos.append(f"{d[8:]}/{d[5:7]} CPTEC {cm * kc:.0f} · WG {wm * kw:.0f}" if cm is not None and wm is not None else f"{d[8:]}/{d[5:7]} sem dados")
+            _, rm = dia(rh, d)
+            picos.append((f"{d[8:]}/{d[5:7]} CPTEC {cm * kc:.0f} · WG {wm * kw:.0f}" if cm is not None and wm is not None else f"{d[8:]}/{d[5:7]} sem dados") + (f" · WRF {rm:.0f}" if rm is not None else ""))
             run = best = 0; ini = None; janela = None
             for h in range(H0, H1 + 1):
                 t = f"{d}T{h:02d}:00"; c = ch.get(t); w = wh.get(t)
                 mo = hist["modelo"].get(sid, {})
-                if mo.get("usar") and c is not None and w is not None:
-                    ok = mo["a"] * c + mo["b"] * w >= MINIMO  # previsão aprendida
+                vals = {"c": c, "w": w, "r": rh.get(t)}
+                if mo.get("usar") and all(vals.get(f) is not None for f in mo["coef"]):
+                    ok = sum(k * vals[f] for f, k in mo["coef"].items()) >= MINIMO  # previsão aprendida
                 else:
                     ok = c is not None and c * kc >= MINIMO and (w is None or w * kw >= MINIMO)
                 if ok:
