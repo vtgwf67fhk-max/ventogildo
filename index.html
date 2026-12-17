@@ -90,7 +90,7 @@ h2.sec i{width:12px;height:12px;border-radius:3px;background:var(--ipe);flex:non
 .grid .cl{display:grid;gap:2px}
 .grid .cl s{display:block;height:5px;border-radius:3px;background:var(--fraco);overflow:hidden}
 .grid .cl u{display:block;height:100%;background:var(--cloud)}
-.grid .dir{display:flex;justify-content:center}
+.grid .dir{display:flex;flex-direction:column;align-items:center;gap:1px}.grid .dir b{font-size:9.5px;font-weight:700;letter-spacing:-.3px;color:var(--blue2);line-height:1;white-space:nowrap}
 .grid small{font-weight:400;font-size:9px;opacity:.8}
 .aj{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0}.aj div{background:var(--bg);border-radius:14px;padding:10px 12px}.aj b{display:block;font:700 22px Jost,Inter,sans-serif}.aj small{color:var(--muted);font-size:13px}
 .tb{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}.tb th,.tb td{text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}.tb th:first-child,.tb td:first-child{text-align:left}.tb th{color:var(--muted);font-weight:600;font-size:12px}
@@ -350,7 +350,7 @@ function gridHTML(y){
     ${cells('CPTEC',x=>`<span class="v r-${x.r}" style="background:${color(x.r)}" title="${esc(RT[x.r]+(x.reasons.length?': '+x.reasons.join(', '):'')+(x.adj?` · sem ajuste: ${r0(x.cw0)} nós`:''))}">${r0(x.cw)}</span>`)}
     ${cells('WG',x=>`<span class="c"${x.adj?` title="sem ajuste: ${r0(x.ws0)} nós"`:''}>${r0(x.ws)}</span>`)}
     ${cells('Raj.',x=>`<span class="g">${r0(x.wg)}</span>`)}
-    ${cells('Dir.',x=>`<span class="dir" title="vento de ${esc(card(x.wd))}${x.wd!=null?' ('+Math.round(x.wd)+'°)':''}">${x.wd!=null?arrow(x.wd,13):'–'}</span>`)}
+    ${cells('Dir.',x=>`<span class="dir" title="vento de ${esc(card(x.wd))}${x.wd!=null?' ('+Math.round(x.wd)+'°)':''}">${x.wd!=null?arrow(x.wd,13)+`<b>${card(x.wd)}</b>`:'–'}</span>`)}
     ${cells('Nuv.',x=>`<span class="cl" title="nebulosidade ${r0(x.neb)}%"><s><u style="width:${x.neb??0}%"></u></s></span>`)}
     ${cells('Chuva',x=>`<span class="p${x.pp>=70?' hi':''}" title="chance de chuva ${x.pp??'–'}%">${x.pp==null?'–':x.pp}</span>`)}
   </div>`;
