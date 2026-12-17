@@ -18,7 +18,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#f4f6fb,#0a1226);--card:light-dark(#fff,#121d38);--ink:light-dark(#101a33,#e8edf8);--muted:light-dark(#4f5b78,#a3b0cf);--line:light-dark(#dde3f0,#25335a);
 --blue:#1747a6;--blue2:light-dark(#2a62c9,#7ea6ff);--ipe:#e5487e;
---bom:light-dark(#11977a,#2fbf98);--quase:light-dark(#9ed8c6,#2b6656);--fraco:light-dark(#e1e6f0,#24304e);--forte:light-dark(#d93a6f,#ff7fa8);--tempo:light-dark(#6b3fa0,#a77de0);
+--bom:light-dark(#11977a,#2fbf98);--quase:light-dark(#9ed8c6,#2b6656);--fraco:light-dark(#e1e6f0,#24304e);--forte:light-dark(#d93a6f,#ff7fa8);--tempo:light-dark(#6b3fa0,#a77de0);--go:light-dark(#15a34a,#34c470);--risk:light-dark(#f2c200,#f5cf3a);--stay:light-dark(#dc3b2f,#f0675c);--nb:light-dark(#5d6878,#aab4c4);--nm:light-dark(#98a3b3,#7d889a);--na:light-dark(#9fd0f5,#5aa8e0);
 --cpt:light-dark(#b26b00,#f0b45a);--cloud:light-dark(#8995a8,#8f9bb3)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -84,7 +84,8 @@ h2.sec i{width:12px;height:12px;border-radius:3px;background:var(--ipe);flex:non
 .grid .l{text-align:left;padding-left:10px;color:var(--muted);font-weight:600;font-size:11px;line-height:1.1}
 .grid .h{color:var(--muted)}
 .grid .v{border-radius:8px;padding:3px 0;font:700 15px Jost,Inter,sans-serif}
-.grid .v.r-bom,.grid .v.r-forte,.grid .v.r-tempo{color:#fff}
+.grid .v.r-bom,.grid .v.r-fraco,.grid .v.r-forte,.grid .v.r-tempo{color:#fff}.grid .v.r-quase{color:#3b2f00}
+.grid .cl s.b u{background:var(--nb)}.grid .cl s.m u{background:var(--nm)}.grid .cl s.a u{background:var(--na)}
 .grid .g{font-weight:700;color:var(--forte);font-size:13px}
 .grid .c{font-weight:700;color:var(--cpt);font-size:13px}
 .grid .k{font-weight:700;color:var(--ink);opacity:.7;font-size:13px}
@@ -185,7 +186,7 @@ const KN=1.943844;
 const CARD=['N','NNE','NE','ENE','L','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
 const card=d=>d==null?'':CARD[Math.round(d/22.5)%16];
 const arrow=(d,sz=16)=>d==null?'':`<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" style="transform:rotate(${Math.round(d+180)}deg)" role="img" aria-label="de ${card(d)}"><path d="M12 2l6 18-6-4-6 4z" fill="var(--blue2)"/></svg>`;
-const RT={bom:'Velejável',quase:'No limite',fraco:'Fraco',forte:'Forte demais',tempo:'Tempestade'};
+const RT={bom:'Pode ir',quase:'Arriscado ir',fraco:'Fique em casa',forte:'Fique em casa · forte demais',tempo:'Fique em casa · tempestade'};
 const H0=7,H1=18;
 
 /* ---------- spots ---------- */
@@ -233,6 +234,17 @@ async function loadCP(s,force){
     const v={at:Date.now(),run,ser};LS.set(k,v);return{at:v.at,run};
   }catch(e){return{at:c?.at,run:c?.run,err:why(e)}}
 }
+async function loadNuv(s,force){
+  const k='nuv:'+s.id,c=LS.get(k,null);
+  if(!force&&c&&c.lat===s.lat&&c.lon===s.lon&&Date.now()-c.at<60*6e4)return;
+  try{
+    const r=await get(`https://api.open-meteo.com/v1/forecast?latitude=${s.lat}&longitude=${s.lon}&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high&models=gfs_global&timezone=America%2FSao_Paulo&forecast_days=6`);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const j=await r.json(),h=j.hourly,ser={};
+    h.time.forEach((t,i)=>{ser[t]={cl:h.cloud_cover_low[i],cm:h.cloud_cover_mid[i],ch:h.cloud_cover_high[i]}});
+    LS.set(k,{at:Date.now(),lat:s.lat,lon:s.lon,ser});
+  }catch(e){}
+}
 function demoFor(s){
   let seed=Math.abs(Math.round(s.lat*1e4+s.lon*1e3))%233280||7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
   const d0=new Date();d0.setHours(0,0,0,0);const g={},c={};
@@ -250,11 +262,12 @@ function build(s){
     C.vent.forEach((v,i)=>{c[key(new Date(run+i*36e5))]={ws:v==null?null:v*KN,neb:C.nebul[i],pp:C.pp[i]}})}
   const W=s.wg&&J?.wg?.[s.wg];
   if(W)W.t.forEach((t,i)=>{w[t]={ws:W.ws[i],wg:W.wg[i],wd:W.wd[i]}});
-  D[s.id]={c,w,demo:!C&&!W,noC:!C,noW:!W};
+  const N=LS.get('nuv:'+s.id,null);
+  D[s.id]={c,w,n:N&&N.lat===s.lat&&N.lon===s.lon?N.ser:{},demo:!C&&!W,noC:!C,noW:!W};
 }
 async function loadAll(force){
   busy=true;head();
-  await loadJSON();spots.forEach(build);
+  await Promise.all([loadJSON(),...spots.map(s=>loadNuv(s,force))]);spots.forEach(build);
   busy=false;render(true);
 }
 
@@ -264,7 +277,8 @@ function hour(s,t){
   const c=d.c[t],w=wAt(d,t);if(!c&&!w)return null;
   const kc=kAj(s.id,'c'),kw=kAj(s.id,'w');
   const cw0=c?.ws??null,ws0=w?.ws??null,cw=cw0==null?null:cw0*kc,ws=ws0==null?null:ws0*kw,neb=c?.neb,pp=c?.pp,wg=w?.wg==null?null:w.wg*kw,wd=w?.wd??null;
-  const sky=neb==null?null:neb>=80?'fechado':neb>=50?'nublado':neb>=20?'parcial':'limpo';
+  const N=d.n?.[t],cl=N?.cl??null,cm=N?.cm??null,ch=N?.ch??null,lm=N?Math.max(cl??0,cm??0):null;
+  const sky=N?(lm>=50?'baixas':lm>=25?'parcial':(ch??0)>=30?'altas':'limpo'):neb==null?null:neb>=80?'fechado':neb>=50?'nublado':neb>=20?'parcial':'limpo';
   const okC=cw!=null&&cw>=s.min,okW=ws!=null&&ws>=s.min,mo=MOD(s.id);
   const v=cw0!=null&&ws0!=null?(mo?mo.a*cw0+mo.b*ws0:(cw+ws)/2):(cw??ws);
   const reasons=[];let r;
@@ -274,11 +288,11 @@ function hour(s,t){
   else if(okC||okW){r='quase';reasons.push(okC?'só o CPTEC dá vento':'só o Windguru dá vento')}
   else if(Math.max(cw??0,ws??0)>=s.min-3)r='quase';
   else r='fraco';
-  if(r==='bom'&&sky==='fechado'){r='quase';reasons.push('céu fechado')}
+  if(r==='bom'&&(sky==='fechado'||sky==='baixas')){r='quase';reasons.push(sky==='baixas'?'muitas nuvens baixas/médias':'céu fechado')}
   if(r==='bom'&&pp>=70){r='quase';reasons.push('chuva provável')}
-  return{t,h:+t.slice(11,13),v,mo:!!mo,cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
+  return{t,h:+t.slice(11,13),v,mo:!!mo,cl,cm,ch,cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
 }
-const SKY={limpo:'Céu limpo',parcial:'Poucas nuvens',nublado:'Nublado',fechado:'Céu fechado'};
+const SKY={limpo:'Céu limpo',altas:'Só nuvens altas',parcial:'Algumas nuvens baixas/médias',baixas:'Muitas nuvens baixas/médias',nublado:'Nublado',fechado:'Céu fechado'};
 function days(s){
   const out=[];const t0=pdate(today());
   for(let k=0;k<5;k++){
@@ -300,16 +314,16 @@ const mx=(xs,k)=>xs.reduce((a,x)=>x[k]!=null&&(a==null||x[k]>a)?x[k]:a,null);
 const avg=(xs,k='cw')=>{const v=xs.map(x=>x[k]).filter(v=>v!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
 const mid=xs=>{const v=xs.filter(x=>x.wd!=null);return v.length?v[v.length>>1].wd:null};
 function verdict(y){
-  if(y.best){const xs=y.best.xs,wd=mid(xs);return{r:'bom',t:`Velejável ${win(y.best)}${wd!=null?' · '+card(wd):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg'),wd}}
-  if(y.near){const xs=y.near.xs,rs=[...new Set(xs.flatMap(x=>x.reasons))];return{r:'quase',t:`No limite ${win(y.near)}${rs.length?' · '+rs.join(', '):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg')}}
+  if(y.best){const xs=y.best.xs,wd=mid(xs);return{r:'bom',t:`Pode ir ${win(y.best)}${wd!=null?' · '+card(wd):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg'),wd}}
+  if(y.near){const xs=y.near.xs,rs=[...new Set(xs.flatMap(x=>x.reasons))];return{r:'quase',t:`Arriscado ir ${win(y.near)}${rs.length?' · '+rs.join(', '):''}`,cw:avg(xs),w:avg(xs,'ws'),f:avg(xs,'v'),g:mx(xs,'wg')}}
   const p=y.peak;if(!p)return{r:'fraco',t:'Sem dados'};
-  if(p.r==='forte')return{r:'forte',t:`Rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
-  return{r:'fraco',t:`Fraco · pico ${r0(p.v)} nós às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
+  if(p.r==='forte')return{r:'forte',t:`Fique em casa · rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
+  return{r:'fraco',t:`Fique em casa · pico ${r0(p.v)} nós às ${p.h}h`,cw:p.cw,w:p.ws,g:p.wg};
 }
 function nextGood(s){for(const y of days(s)){const v=verdict(y);if(v.r==='bom')return{y,v}}return null}
 
 /* ---------- views ---------- */
-const color=r=>`var(--${r||'fraco'})`;
+const COL={bom:'go',quase:'risk',fraco:'stay',forte:'stay',tempo:'stay'};const color=r=>`var(--${COL[r]||'stay'})`;
 const CITY=`<svg class="city" viewBox="0 0 400 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
 <path d="M0 96C40 90 70 94 110 91S190 88 230 92 330 88 400 93V104H0z" fill="#ffffff1c"/>
 <g fill="#ffffff30"><rect x="300" y="82" width="7" height="12"/><rect x="310" y="78" width="6" height="16"/><rect x="319" y="84" width="9" height="10"/><rect x="60" y="85" width="8" height="9"/><rect x="71" y="82" width="6" height="12"/></g>
@@ -329,17 +343,17 @@ function heroHTML(){
   // melhor janela entre todos os spots
   let top=null;
   for(const s of spots){if(!D[s.id])continue;const n=nextGood(s);if(n&&(!top||n.y.ds<top.y.ds||(n.y.ds===top.y.ds&&(n.v.cw??0)>(top.v.cw??0))))top={...n,s}}
-  const rows=spots.filter(s=>D[s.id]).map(s=>{const n=nextGood(s);return`<a href="#" data-go="${esc(s.id)}"><span>${esc(s.name)}</span><b>${n?esc(dname(n.y.ds)+' '+win(n.y.best)):'Nada bom em 5 dias'}</b></a>`}).join('');
+  const rows=spots.filter(s=>D[s.id]).map(s=>{const n=nextGood(s);return`<a href="#" data-go="${esc(s.id)}"><span>${esc(s.name)}</span><b>${n?esc(dname(n.y.ds)+' '+win(n.y.best)):'Fique em casa · 5 dias'}</b></a>`}).join('');
   if(!top){
     const s=spot(),y=days(s)[0],v=y?verdict(y):null;
-    return`<section class="hero"><div class="wrap"><p class="k">Próximos 5 dias · todos os spots</p><h2>Sem janela boa para wingfoil</h2>
+    return`<section class="hero"><div class="wrap"><p class="k">Próximos 5 dias · todos os spots</p><h2>Fique em casa</h2>
       <p class="k">Nenhum horário com ${MOD(s.id)?'a previsão final':'CPTEC e Windguru'} acima de ${esc(s.min)} nós de média, sem céu fechado e sem chuva provável.${v?` Hoje em ${esc(s.name)}: ${esc(v.t.toLowerCase())}.`:''}</p>
       <div class="others">${rows}</div></div>${CITY}</section><div class="tiles" aria-hidden="true"></div>`;
   }
   const{y,v,s}=top;
   return`<section class="hero"><div class="wrap">
-    <p class="k">Melhor janela · próximos 5 dias</p>
-    <h2>${esc(dname(y.ds))}, ${esc(win(y.best).replace('das ','').replace('às ',''))}</h2>
+    <p class="k">Pode ir · melhor janela nos próximos 5 dias</p>
+    <h2>${esc(dname(y.ds))}, ${esc(win(y.best))}</h2>
     <p class="k">${esc(s.name)}</p>
     <div class="best"><div><span class="n">${r0(v.f)}</span><small>nós previsão final</small></div><div class="g"><span class="n" style="color:#ffe1a8">${r0(v.cw)}/${r0(v.w)}</span><small>CPTEC / Windguru</small></div><div class="g"><span class="n">${r0(v.g)}</span><small>nós rajada</small></div>${v.wd!=null?`<div class="g"><span class="n">${esc(card(v.wd))}</span><small>direção</small></div>`:''}</div>
     <span class="agree">${MOD(s.id)?'Previsão aprendida com a estação · ':kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?'Corrigido pela estação · CPTEC e Windguru concordam · ':'CPTEC e Windguru concordam · '}${esc(SKY[y.best.xs[0].sky]||'nebulosidade sem dados')}</span>
@@ -356,7 +370,7 @@ function gridHTML(y){
     ${cells('WG',x=>`<span class="c"${x.adj?` title="sem ajuste: ${r0(x.ws0)} nós"`:''}>${r0(x.ws)}</span>`)}
     ${cells('Raj.',x=>`<span class="g">${r0(x.wg)}</span>`)}
     ${cells('Dir.',x=>`<span class="dir" title="vento de ${esc(card(x.wd))}${x.wd!=null?' ('+Math.round(x.wd)+'°)':''}">${x.wd!=null?arrow(x.wd,13)+`<b>${card(x.wd)}</b>`:'–'}</span>`)}
-    ${cells('Nuv.',x=>`<span class="cl" title="nebulosidade ${r0(x.neb)}%"><s><u style="width:${x.neb??0}%"></u></s></span>`)}
+    ${cells('Nuvens<br><small>A·M·B</small>',x=>x.cl!=null||x.ch!=null?`<span class="cl" title="nuvens altas ${r0(x.ch)}%, médias ${r0(x.cm)}%, baixas ${r0(x.cl)}%">${[['a',x.ch],['m',x.cm],['b',x.cl]].map(([k,v])=>`<s class="${k}"><u style="width:${v??0}%"></u></s>`).join('')}</span>`:`<span class="cl" title="nebulosidade ${r0(x.neb)}%"><s><u style="width:${x.neb??0}%"></u></s></span>`)}
     ${cells('Chuva',x=>`<span class="p${x.pp>=70?' hi':''}" title="chance de chuva ${x.pp??'–'}%">${x.pp==null?'–':x.pp}</span>`)}
   </div>`;
 }
@@ -367,14 +381,14 @@ function prevHTML(){
     return`<main><div class="wrap"><h2 class="sec"><i></i>${esc(s.name)}</h2><div class="card">${busy?'<p style="margin:0">Carregando a última leitura…</p>':`<p style="margin:0 0 4px"><b>Ainda sem leitura para este spot.</b></p><p class="sub" style="margin:0">${jerr?'Não consegui abrir o arquivo de dados agora. ':''}A leitura automática cobre as cidades do CPTEC e os spots do Windguru já cadastrados. Se este spot é novo, peça ao Claude para incluí-lo. Enquanto isso, abra as fontes direto:</p><div class="acts">${L}</div>`}</div></div></main>`}
   const cards=Y.map(y=>{const v=verdict(y);const sk=y.best?y.best.xs:y.hrs.filter(x=>x.h>=10&&x.h<=17);const skyK=(()=>{const c={};sk.forEach(x=>x.sky&&(c[x.sky]=(c[x.sky]||0)+1));return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]})();
     return`<article class="day"><div class="dh"><b>${esc(dname(y.ds))}</b><span>${esc(dshort(y.ds))}</span></div>
-      <div class="tags"><span class="tag"><i style="background:${color(v.r)}"></i>${esc(v.t)}</span>${skyK?`<span class="tag"><i style="background:var(--cloud)"></i>${SKY[skyK]}</span>`:''}${y.storm?'<span class="tag"><i style="background:var(--tempo)"></i>Risco de chuva ou trovoada</span>':''}</div>
+      <div class="tags"><span class="tag"><i style="background:${color(v.r)}"></i>${esc(v.t)}</span>${skyK?`<span class="tag"><i style="background:${skyK==='limpo'||skyK==='altas'?'var(--go)':skyK==='baixas'||skyK==='fechado'?'var(--stay)':'var(--cloud)'}"></i>${SKY[skyK]}</span>`:''}${y.storm?'<span class="tag"><i style="background:var(--tempo)"></i>Risco de chuva ou trovoada</span>':''}</div>
       ${gridHTML(y)}</article>`}).join('');
   const mg=s.cp?`https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${encodeURIComponent(s.cp.id)}.png?v=${nonce}`:'';
   return heroHTML()+`<main><div class="wrap">
     <h2 class="sec"><i></i>${esc(s.name)}</h2>
-    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura o CPTEC e o Windguru com os pesos que ele aprendeu comparando com a estação. Velejável quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média do CPTEC e do Windguru, até o app ter dias suficientes para aprender. Velejável quando as duas fontes passam de ${esc(s.min)} nós de vento médio,`} a rajada do Windguru fica abaixo de ${esc(s.max)} nós, sem céu fechado e sem chuva provável. Se só uma fonte der vento, fica no limite.${d.noW?' Este spot não tem Windguru: vale só o CPTEC.':''}${d.noC?' Este spot não tem CPTEC: vale só o Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Valores em nós; chuva em %.${kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?` <b>Números corrigidos pelo que a estação mediu (CPTEC ×${f1(kAj(s.id,'c'))}, Windguru ×${f1(kAj(s.id,'w'))}).</b>`:''}</p>
+    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura o CPTEC e o Windguru com os pesos que ele aprendeu comparando com a estação. Pode ir quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média do CPTEC e do Windguru, até o app ter dias suficientes para aprender. Pode ir quando as duas fontes passam de ${esc(s.min)} nós de vento médio,`} a rajada do Windguru fica abaixo de ${esc(s.max)} nós, sem muitas nuvens baixas ou médias e sem chuva provável. Se só uma fonte der vento, é arriscado ir. Nuvens altas ou céu limpo costumam ajudar o vento; nuvens baixas e médias costumam atrapalhar (camadas de nuvem do modelo GFS, o mesmo do Windguru).${d.noW?' Este spot não tem Windguru: vale só o CPTEC.':''}${d.noC?' Este spot não tem CPTEC: vale só o Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Valores em nós; chuva em %.${kAj(s.id,'c')!==1||kAj(s.id,'w')!==1?` <b>Números corrigidos pelo que a estação mediu (CPTEC ×${f1(kAj(s.id,'c'))}, Windguru ×${f1(kAj(s.id,'w'))}).</b>`:''}</p>
     <div class="days">${cards||'<div class="card empty">Buscando previsões…</div>'}</div>
-    <div class="key"><span><i style="background:var(--bom)"></i>Velejável</span><span><i style="background:var(--quase)"></i>No limite</span><span><i style="background:var(--fraco)"></i>Fraco</span><span><i style="background:var(--forte)"></i>Forte demais</span></div>
+    <div class="key"><span><i style="background:var(--go)"></i>Pode ir</span><span><i style="background:var(--risk)"></i>Arriscado ir</span><span><i style="background:var(--stay)"></i>Fique em casa</span><span><i style="background:var(--na)"></i>Nuvens altas</span><span><i style="background:var(--nm)"></i>médias</span><span><i style="background:var(--nb)"></i>baixas</span></div>
 
     <p class="sub" style="margin-top:12px"><a href="#" data-tabgo="hist" style="color:var(--blue2);font-weight:700">Ver quanto cada fonte acerta aqui →</a></p>
 
