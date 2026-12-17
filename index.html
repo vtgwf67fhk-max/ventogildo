@@ -159,7 +159,7 @@ nav button[aria-selected=true]{background:color-mix(in srgb,var(--blue2) 14%,tra
 <nav aria-label="Seções">
   <div class="wrap" role="tablist" id="tabs">
     <button role="tab" data-t="prev"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8"/></svg>Previsão</button>
-    <button role="tab" data-t="hist"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 3"/></svg>Sessões</button>
+    <button role="tab" data-t="hist"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Precisão</button>
     <button role="tab" data-t="spots"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s7-6.5 7-12a7 7 0 0 0-14 0c0 5.5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>Spots</button>
   </div>
 </nav>
@@ -371,12 +371,11 @@ function prevHTML(){
     <div class="days">${cards||'<div class="card empty">Buscando previsões…</div>'}</div>
     <div class="key"><span><i style="background:var(--bom)"></i>Velejável</span><span><i style="background:var(--quase)"></i>No limite</span><span><i style="background:var(--fraco)"></i>Fraco</span><span><i style="background:var(--forte)"></i>Forte demais</span></div>
 
-    ${precHTML(s)}
+    <p class="sub" style="margin-top:12px"><a href="#" data-tabgo="hist" style="color:var(--blue2);font-weight:700">Ver quanto cada fonte acerta aqui →</a></p>
 
     <h2 class="sec"><i></i>Conferir nas fontes</h2>
     <div class="days">
       ${s.st?`<a class="card" style="text-decoration:none;color:var(--ink);font-weight:700;min-height:48px" href="https://www.windguru.cz/station/${esc(encodeURIComponent(s.st))}" target="_blank" rel="noopener">Vento medido agora · estação ${esc(s.stn||s.st)} ↗</a>`:''}
-      <button class="card" type="button" data-tabgo="hist" style="text-align:left;font:inherit;font-weight:700;color:var(--ink);min-height:48px;cursor:pointer">Anotar uma sessão →</button>
       ${s.wg?`<a class="card" style="text-decoration:none;color:var(--ink);font-weight:700;min-height:48px" href="https://www.windguru.cz/${esc(encodeURIComponent(s.wg))}" target="_blank" rel="noopener">Windguru · spot ${esc(s.wg)} ↗</a>`:''}
       ${s.cp?`<a class="card" style="text-decoration:none;color:var(--ink);font-weight:700;min-height:48px" href="${esc(mg)}" target="_blank" rel="noopener">CPTEC · meteograma WRF (${esc(s.cp.name)}) ↗</a>`:''}
     </div>
@@ -407,44 +406,10 @@ function precHTML(s){
 }
 const MES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 function histHTML(){
-  const s=spot(),n=new Date();
-  const mine=logs.filter(l=>l.spot===cur).sort((a,b)=>b.when.localeCompare(a.when));
-  return`<main><div class="wrap">
-    <h2 class="sec"><i></i>Registrar sessão</h2>
-    <p class="sub">Anote o vento real (da estação ou da sua sessão). O app guarda junto o que o CPTEC previa para aquela hora, para você comparar.</p>
-    <form class="card" id="logf">
-      <div class="row">
-        <label>Data e hora<input type="datetime-local" id="lw" required value="${key(n).slice(0,13)}:00"></label>
-        <label>Vento médio (nós)<input type="number" id="lk" required min="0" max="80" step="0.1" inputmode="decimal" placeholder="14"></label>
-        <label>Rajada (nós)<input type="number" id="lg" min="0" max="90" step="0.1" inputmode="decimal" placeholder="20"></label>
-      </div>
-      <div class="row">
-        <label>Céu<select class="in" id="lc"><option value="">Não anotado</option><option>Limpo</option><option>Nuvens altas</option><option>Nuvens médias</option><option>Nuvens baixas</option><option>Fechado</option></select></label>
-        <label>Direção real<select class="in" id="ld"><option value="">Não anotada</option>${CARD.map(c=>`<option>${c}</option>`).join('')}</select></label>
-        <label>Como foi<select class="in" id="lr"><option value="">Não anotado</option><option>Ótima</option><option>Boa</option><option>No limite</option><option>Não deu</option></select></label>
-      </div>
-      <label>Observação<input type="text" id="ln" maxlength="140" placeholder="Asa 5 m, vento entrou às 14h"></label>
-      <div class="acts"><button class="btn" type="submit">Salvar sessão</button></div>
-    </form>
-    <h2 class="sec"><i></i>Sessões em ${esc(s.name)}</h2>
-    <div class="logs">${mine.length?mine.map(l=>`<div class="card log"><b><span class="pill" style="background:${l.kn>=s.min?'var(--bom)':'#8a94ad'}">${f1(l.kn)}</span>nós${l.gust!=null?` · rajada ${f1(l.gust)}`:''}</b><button class="x" data-del="${esc(l.id)}" aria-label="Apagar sessão">✕</button><p>${esc(l.when.slice(8,10)+'/'+l.when.slice(5,7)+', '+l.when.slice(11,16))}${l.dir?' · de '+esc(l.dir):''}${l.fc!=null?` · previsto CPTEC ${f1(l.fc)}`:''}${l.sky?' · '+esc(l.sky):''}${l.res?' · '+esc(l.res):''}${l.note?' — '+esc(l.note):''}</p></div>`).join(''):'<div class="card empty">Nenhuma sessão registrada neste spot.</div>'}</div>
+  const s=spot(),p=precHTML(s);
+  return`<main><div class="wrap">${p||`<h2 class="sec"><i></i>Precisão aqui</h2><div class="card"><p class="sub" style="margin:0">Ainda não há estação de medição ligada a ${esc(s.name)}, então o app não tem como comparar a previsão com o vento real neste spot.</p></div>`}
+    <p class="sub" style="margin-top:12px">Tudo automático: duas vezes por dia o app lê o CPTEC, o Windguru e as estações, compara e ajusta sozinho. Você não precisa anotar nada.</p>
   </div></main>`;
-}
-function accHTML_unused(s){return'';
-  const c=null,srcs=[['GFS','g'],['CPTEC','c'],['Rajada GFS','gg']].filter(([,k])=>c[k].n);
-  if(!srcs.length)return`<h2 class="sec"><i></i>Aprendizado</h2><div class="card"><p class="sub" style="margin:0">Ainda sem anotações com previsão para comparar. Anote o vento real em ${CAL_N} horários (pode ser só a leitura da estação, sem velejar) e o app começa a ajustar.</p></div>`;
-  const pct=k=>{const d=Math.round((k-1)*100);return d===0?'acerta na média':d>0?`o real vem ${d}% acima do previsto`:`o real vem ${-d}% abaixo do previsto`};
-  const box=([n,k])=>{const x=c[k],ok=x.n>=CAL_N;return`<div><small>${n} · ${x.n} anotação(ões)</small><b>${ok?'×'+f1(x.k):'—'}</b><small>${ok?pct(x.k)+`<br>erro médio: ${f1(x.raw)} → ${f1(x.fix)} nós com o ajuste`:`faltam ${CAL_N-x.n} para ajustar`}</small></div>`};
-  const best=c.g.n&&c.c.n?(c.g.fix<=c.c.fix?'GFS':'CPTEC'):null;
-  // evolução: erro das previsões ajustadas com o que se sabia antes de cada anotação
-  const L=logs.filter(l=>l.spot===s.id&&typeof l.kn==='number'&&typeof l.fg==='number').sort((a,b)=>a.when.localeCompare(b.when));
-  let ev='';
-  if(L.length>=CAL_N+2){const e=[];for(let i=CAL_N;i<L.length;i++){const P=L.slice(0,i).filter(l=>l.fg>=2),k=P.length?Math.min(2.5,Math.max(.4,P.reduce((a,l)=>a+l.kn,0)/P.reduce((a,l)=>a+l.fg,0))):1;e.push({raw:Math.abs(L[i].fg-L[i].kn),fix:Math.abs(L[i].fg*k-L[i].kn)})}
-    const m=a=>a.reduce((x,y)=>x+y,0)/a.length;ev=`<p class="sub" style="margin:8px 0 0">Teste honesto: nas últimas ${e.length} anotações, usando só o que o app sabia antes de cada uma, o GFS errou em média ${f1(m(e.map(x=>x.raw)))} nós sem ajuste e ${f1(m(e.map(x=>x.fix)))} com ajuste.</p>`}
-  return`<h2 class="sec"><i></i>Aprendizado em ${esc(s.name)}</h2><div class="card">
-    <div class="cal">${srcs.map(box).join('')}</div>
-    ${best?`<p class="sub" style="margin:0">Depois do ajuste, quem chega mais perto aqui: <b>${best}</b>.</p>`:''}${ev}
-    <label class="sw"><input type="checkbox" id="calon"${useCal?' checked':''}> Usar o ajuste nas previsões</label></div>`;
 }
 function spotsHTML(){
   return`<main><div class="wrap">
@@ -514,23 +479,16 @@ document.addEventListener('input',e=>{if(e.target.name==='cpq')suggest(e.target)
 document.addEventListener('click',e=>{
   const t=e.target;
   if(t.closest('#retry'))return loadAll(true);
-  const tg=t.closest('[data-tabgo]');if(tg){tab=tg.dataset.tabgo;LS.set('tab',tab);render();scrollTo(0,0);return}
+  const tg=t.closest('[data-tabgo]');if(tg){e.preventDefault();tab=tg.dataset.tabgo;LS.set('tab',tab);render();scrollTo(0,0);return}
   if(t.closest('#undo')){const f=undo;toast('');if(f)f();return}
   const go=t.closest('[data-go]');if(go){e.preventDefault();cur=go.dataset.go;LS.set('cur',cur);render();document.querySelector('h2.sec')?.scrollIntoView({behavior:'smooth'});return}
   const ct=t.closest('[data-city]');if(ct){const f=ct.closest('form');f.elements.cpid.value=ct.dataset.city;f.elements.cpq.value=ct.dataset.n+' · '+ct.dataset.uf;f.elements.cpq.dataset.n=ct.dataset.n;f.elements.cpq.dataset.uf=ct.dataset.uf;f.querySelector('.sugg').innerHTML='';return}
-  const del=t.closest('[data-del]');if(del){const k=logs.findIndex(l=>l.id===del.dataset.del);if(k<0)return;const[x]=logs.splice(k,1);LS.set('logs',logs);render();toast('Sessão apagada',()=>{logs.push(x);LS.set('logs',logs);render()});return}
   const use=t.closest('[data-use]');if(use){cur=use.dataset.use;LS.set('cur',cur);render();return}
   const rm=t.closest('[data-rm]');if(rm){const k=spots.findIndex(s=>s.id===rm.dataset.rm);const[x]=spots.splice(k,1);if(cur===x.id){cur=spots[0].id;LS.set('cur',cur)}saveSpots();render();toast(`${x.name} excluído`,()=>{spots.splice(k,0,x);saveSpots();loadAll()});return}
   if(t.closest('#add')){const s={id:'s'+Date.now().toString(36),name:'Novo spot',uf:'',lat:spot().lat,lon:spot().lon,min:10,max:30,cp:null,wg:'',st:'',stn:''};spots.push(s);saveSpots();render();document.querySelector(`[data-spot="${s.id}"] input`)?.focus();return}
 });
 document.addEventListener('submit',e=>{
   e.preventDefault();const f=e.target;
-  if(f.id==='logf'){
-    const when=$('#lw').value,kn=parseFloat($('#lk').value),gv=$('#lg').value;if(!when||isNaN(kn))return;
-    const d=D[cur],t=when.slice(0,13)+':00',fc=d&&!d.demo?(d.c[t]?.ws??null):null;
-    logs.push({id:'l'+Date.now().toString(36),spot:cur,when,kn,gust:gv===''?null:parseFloat(gv),dir:$('#ld').value,sky:$('#lc').value,res:$('#lr').value,note:$('#ln').value.trim(),fc,saved:Date.now()});
-    LS.set('logs',logs);render();toast(fc!=null?'Sessão salva':'Salvo, mas sem previsão do CPTEC para essa hora');return;
-  }
   if(f.dataset.spot){
     const s=spots.find(x=>x.id===f.dataset.spot);if(!s)return;
     const v=n=>f.elements[n].value,q=f.elements.cpq,cid=+v('cpid');let cp=s.cp;
