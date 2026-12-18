@@ -6,7 +6,7 @@ responda e escreva tudo (textos do app, commits) em português.
 - Site (o que fica na tela de início do iPhone): https://vtgwf67fhk-max.github.io/ventogildo/
   — GitHub Pages da branch `main`, raiz do repositório. Um push na `main` publica em 1–2 min.
 - Cópia no Claude: artifact `54126ac3-363a-4212-8bdd-7410a04902e4` (mesmos arquivos). Ao mudar
-  `index.html`, `atualizar.py` ou `wrf_meteograma.py`, atualize **os dois**: push no GitHub e
+  `index.html`, `atualizar.py`, `ler_fontes.py` ou `wrf_meteograma.py`, atualize **os dois**: push no GitHub e
   `publish_files` no artifact (só os arquivos mudados; o artifact guarda o resto).
 
 ## Spots
@@ -20,13 +20,20 @@ responda e escreva tudo (textos do app, commits) em português.
 
 O app **não** busca CPTEC nem Windguru sozinho: lê `previsao.json` e `historico.json`.
 
-1. Uma **tarefa agendada** do Claude ("Ventogildo leitura", 5h43 e 11h43 de Brasília) lê num
-   navegador o CPTEC multimodelo (API JSON), a tabela do Windguru, a estação 16542 e o INMET,
-   monta `entrada.json` e roda `python3 atualizar.py entrada.json historico.json out`.
+1. Uma **tarefa agendada** do Claude ("Ventogildo leitura", 5h43 e 11h43 de Brasília) roda numa
+   sessão nova no ambiente "Default" (a rede dele libera CPTEC, Windguru, `www.windguru.net` e INMET).
+   Ela roda `python3 ler_fontes.py entrada.json`, que lê tudo sozinho: o JSON do CPTEC multimodelo
+   por HTTP e as páginas do Windguru (tabela WG e estação 16542) num Chrome sem tela (Playwright).
+   Depois roda `python3 atualizar.py entrada.json historico.json out`.
+   O INMET A001 pede reCAPTCHA: o leitor tenta e, se não sair, segue sem ele.
 2. `atualizar.py` também baixa e lê sozinho o **meteograma WRF** do CPTEC (imagem PNG) via
    `wrf_meteograma.py` (precisa de Pillow): mede a linha de vento e as barras de nuvens
    baixas/médias/altas. O CPTEC não publica esses números de outro jeito.
 3. A tarefa publica os dois JSON no artifact e dá push deles no GitHub.
+
+Por que assim: em 18/12/2026 a tarefa antiga rodava num ambiente sem navegador na nuvem, sem
+`add_repo` e com o CPTEC bloqueado, e não publicou nada por um dia. Não volte a depender do
+navegador na nuvem nem de transcrição à mão.
 
 Não raspe a API interna do Windguru (pede token); use só o que a página mostra.
 

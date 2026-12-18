@@ -1,4 +1,4 @@
-"""Ventania: monta previsao.json e atualiza historico.json a partir de entrada.json.
+"""Ventogildo: monta previsao.json e atualiza historico.json a partir de entrada.json.
 
 Uso: python3 atualizar.py entrada.json historico_atual.json(opcional) saida_dir
 entrada.json (transcrito do navegador):
@@ -11,8 +11,17 @@ entrada.json (transcrito do navegador):
  "inmet_a001": {"AAAA-MM-DD": [[hora_utc, vel_m_s, raj_m_s], ...]}
 }
 Qualquer bloco pode faltar; o que faltar é reaproveitado do previsao.json/historico.json anteriores.
+"sem_mudanca": ["CPTEC 2387", "Windguru 30317", ...] marca blocos que não foram lidos porque a fonte
+não mudou: eles não contam como falha.
+Cada bloco passa por uma conferência (faixas plausíveis, horários em ordem, rajada >= vento...);
+bloco reprovado é descartado, o dado anterior fica, e o motivo aparece em "falhou".
+
+Checagem rápida, antes de transcrever:
+  python3 atualizar.py --checar carimbos.json historico.json out
+carimbos.json = {"agora": "...Z", "cptec": {"2387": "AAAA-MM-DD HH", "2436": ...}, "wg": {"30317": "Updated: ...", "1352197": ...}}
+Imprime o que mudou e termina com "NADA NOVO" ou "LER: <lista>".
 """
-import json, sys, os, datetime as dt
+import json, sys, os, re, datetime as dt
 
 KN = 1.943844
 TZ = dt.timezone(dt.timedelta(hours=-3))  # Brasília
@@ -65,6 +74,98 @@ def dia(horas, d):
     vals = [horas.get(f"{d}T{h:02d}:00") for h in range(H0, H1 + 1)]
     return vals, max([v for v in vals if v is not None], default=None)
 
+
+# ---------- conferência dos dados transcritos ----------
+def _num(v, lo, hi, nulo=False):
+    if v is None: return nulo
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi
+
+def conferir_cptec(C, antigo):
+    if not isinstance(C, dict): return "formato"
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}", str(C.get("run", ""))): return "rodada ilegível"
+    n = len(C.get("vent") or [])
+    if not 120 <= n <= 169: return f"{n} horas (esperava 144)"
+    if not (len(C.get("nebul") or []) == len(C.get("pp") or []) == n): return "listas de tamanhos diferentes"
+    if not all(_num(v, 0, 30) for v in C["vent"]): return "vento fora de 0–30 m/s"
+    if not all(_num(v, 0, 100) for v in C["nebul"]): return "nebulosidade fora de 0–100"
+    if not all(_num(v, 0, 100) for v in C["pp"]): return "chance de chuva fora de 0–100"
+    if antigo and antigo.get("run") and C["run"] < antigo["run"]: return f"rodada {C['run']} mais velha que a guardada"
+    return None
+
+def conferir_wg(W, agora):
+    if not isinstance(W, dict): return "formato"
+    t = W.get("t") or []; n = len(t)
+    if n < 20: return f"só {n} horários"
+    if not (len(W.get("ws") or []) == len(W.get("wg") or []) == len(W.get("wd") or []) == n): return "listas de tamanhos diferentes"
+    try: ts = [dt.datetime.fromisoformat(x) for x in t]
+    except Exception: return "horário ilegível"
+    for a, b in zip(ts, ts[1:]):
+        h = (b - a).total_seconds() / 3600
+        if not 1 <= h <= 12: return f"salto de {h:.0f} h entre {a:%d/%m %Hh} e {b:%d/%m %Hh} (mês/ano errado?)"
+    loc = agora.astimezone(TZ).replace(tzinfo=None)
+    if abs((ts[0] - loc).total_seconds()) > 36 * 3600: return f"primeiro horário {ts[0]:%d/%m %Hh} longe de hoje"
+    if not all(_num(v, 0, 80, True) for v in W["ws"]): return "vento fora de 0–80 nós"
+    if not all(_num(v, 0, 100, True) for v in W["wg"]): return "rajada fora de 0–100 nós"
+    # o próprio Windguru às vezes mostra rajada 1 nó abaixo do vento; muitas inversões = linhas trocadas ou deslocadas
+    inv = sum(1 for a, b in zip(W["ws"], W["wg"]) if a is not None and b is not None and b < a - 1)
+    if inv > 2: return f"rajada menor que o vento em {inv} horários (linhas trocadas ou deslocadas?)"
+    if not all(_num(v, 0, 360, True) for v in W["wd"]): return "direção fora de 0–360°"
+    if not str(W.get("upd", "")).startswith("Updated"): return "sem o texto Updated"
+    return None
+
+def conferir_estacao(E, hoje):
+    if not isinstance(E, dict): return "formato"
+    for mes, dias in E.items():
+        if not re.fullmatch(r"\d{4}-\d{2}", mes) or not isinstance(dias, dict): return f"mês {mes} ilegível"
+        for d, v in dias.items():
+            if not str(d).isdigit() or not 1 <= int(d) <= 31: return f"dia {d} ilegível"
+            if not _num(v, 0, 60): return f"pico {v} no dia {d} fora de 0–60 nós"
+            if f"{mes}-{int(d):02d}" > hoje.isoformat(): return f"dia {d}/{mes[5:]} no futuro"
+    return None
+
+def conferir_clima(C):
+    if not isinstance(C, dict) or not re.fullmatch(r"\d{4}-\d{2}", str(C.get("mes", ""))): return "mês ilegível"
+    m, r = C.get("media") or [], C.get("raj") or []
+    if len(m) != 24 or len(r) != 24: return "precisa de 24 horas"
+    if not all(_num(v, 0, 60) for v in m + r): return "valor fora de 0–60 nós"
+    if any(b + 0.05 < a for a, b in zip(m, r)): return "rajada menor que a média"
+    return None
+
+def conferir_inmet(I, hoje):
+    if not isinstance(I, dict): return "formato"
+    for d, linhas in I.items():
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d): return f"data {d} ilegível"
+        if d >= hoje.isoformat(): return f"data {d} não é passado"
+        hs = [l[0] if isinstance(l, list) and len(l) == 3 else None for l in linhas]
+        if None in hs or not all(isinstance(h, int) and 0 <= h <= 23 for h in hs): return "hora UTC ilegível"
+        if len(set(hs)) != len(hs): return "hora repetida"
+        if not all(_num(l[1], 0, 40, True) and _num(l[2], 0, 60, True) for l in linhas): return "vento fora de faixa (m/s)"
+    return None
+
+def checar(argv):
+    """Compara carimbos lidos agora com o que já está guardado: o que precisa ser transcrito?"""
+    car = load(argv[0], {})
+    hist = load(argv[1], {}) if len(argv) > 1 else {}
+    antiga = load(os.path.join(argv[2] if len(argv) > 2 else ".", "previsao_atual.json"), {})
+    agora = dt.datetime.fromisoformat(car.get("agora", dt.datetime.now(dt.timezone.utc).isoformat()).replace("Z", "+00:00"))
+    ontem = (agora.astimezone(TZ).date() - dt.timedelta(days=1)).isoformat()
+    ler = []
+    for k in ("2387", "2436"):
+        novo, velho = (car.get("cptec") or {}).get(k), (antiga.get("cptec") or {}).get(k, {}).get("run")
+        igual = novo is not None and novo == velho
+        print(f"CPTEC {k}: {'IGUAL' if igual else 'MUDOU'} ({velho} -> {novo})")
+        if not igual: ler.append(f"CPTEC {k}")
+    for k in ("30317", "1352197"):
+        novo, velho = (car.get("wg") or {}).get(k), (antiga.get("wg") or {}).get(k, {}).get("upd")
+        igual = novo is not None and novo == velho
+        print(f"Windguru {k}: {'IGUAL' if igual else 'MUDOU'} ({velho} -> {novo})")
+        if not igual: ler.append(f"Windguru {k}")
+    lidos = hist.get("med_lido", {})
+    for chave, nome in (("lagoa", "Estação Lagoa"), ("inmet", "INMET A001")):
+        feito = lidos.get(chave) == ontem
+        print(f"{nome} de {ontem}: {'JÁ LIDA' if feito else 'FALTA'}")
+        if not feito: ler.append(nome)
+    print("LER: " + ", ".join(ler) if ler else "NADA NOVO")
 
 # ---------- modelo Ventogildo: mistura aprendida das fontes ----------
 # Fontes: c = CPTEC multimodelo, w = Windguru, r = WRF do CPTEC (meteograma)
@@ -153,15 +254,30 @@ def main():
 
     # ---------- previsao.json ----------
     prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": dict(antiga.get("cptec", {})), "wg": dict(antiga.get("wg", {}))}
-    falhas = []
+    falhas, sem = [], set(ent.get("sem_mudanca") or [])
     for k in ("2387", "2436"):
-        C = ent.get("cptec", {}).get(k)
-        if C and len(C.get("vent", [])) >= 120 and len(C["vent"]) == len(C["nebul"]) == len(C["pp"]): prev["cptec"][k] = C
-        else: falhas.append(f"CPTEC {k}")
+        C = (ent.get("cptec") or {}).get(k)
+        if C is None:
+            if f"CPTEC {k}" not in sem: falhas.append(f"CPTEC {k}")
+            continue
+        erro = conferir_cptec(C, prev["cptec"].get(k))
+        if erro: falhas.append(f"CPTEC {k} ({erro})")
+        else: prev["cptec"][k] = C
     for k in ("30317", "1352197"):
-        W = ent.get("wg", {}).get(k)
-        if W and len(W.get("t", [])) >= 20 and len(W["t"]) == len(W["ws"]) == len(W["wg"]) == len(W["wd"]): prev["wg"][k] = W
-        else: falhas.append(f"Windguru {k}")
+        W = (ent.get("wg") or {}).get(k)
+        if W is None:
+            if f"Windguru {k}" not in sem: falhas.append(f"Windguru {k}")
+            continue
+        erro = conferir_wg(W, agora)
+        if erro: falhas.append(f"Windguru {k} ({erro})")
+        else: prev["wg"][k] = W
+    # medições: confere antes de usar; reprovada = descartada
+    for chave, nome, fn in (("estacao_lagoa", "Estação Lagoa", lambda x: conferir_estacao(x, hoje)),
+                            ("clima_lagoa", "Clima Lagoa", conferir_clima),
+                            ("inmet_a001", "INMET A001", lambda x: conferir_inmet(x, hoje))):
+        if ent.get(chave) is None: continue
+        erro = fn(ent[chave])
+        if erro: falhas.append(f"{nome} ({erro})"); ent[chave] = None
     # WRF do CPTEC: lido direto do meteograma (imagem), sem navegador
     prev["wrf"] = dict(antiga.get("wrf", {}))
     try:
@@ -214,6 +330,10 @@ def main():
             if sum(v is not None for v in vals) < 8: continue
             M[dloc] = {"max": round(max(v for v in vals if v is not None), 1), "h": [None if v is None else round(v, 1) for v in vals]}
     if ent.get("clima_lagoa"): hist["clima"]["lagoa-formosa"] = ent["clima_lagoa"]
+    ontem = (hoje - dt.timedelta(days=1)).isoformat()
+    ml = hist.setdefault("med_lido", {})
+    if ent.get("estacao_lagoa"): ml["lagoa"] = ontem
+    if ent.get("inmet_a001"): ml["inmet"] = ontem
 
     # limpa > 120 dias
     lim = (hoje - dt.timedelta(days=120)).isoformat()
@@ -280,4 +400,5 @@ def main():
     print("ALERTA: janela velejável — " + "; ".join(alertas) if alertas else "SEM ALERTA")
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--checar": checar(sys.argv[2:])
+    else: main()
