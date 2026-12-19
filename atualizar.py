@@ -289,6 +289,16 @@ def main():
     except ImportError:
         falhas.append("WRF (falta wrf_meteograma.py)")
 
+    # ---------- previsão anterior (para mostrar a tendência no app) ----------
+    # guarda as fontes da última leitura DIFERENTE desta; se nada mudou, mantém a anterior que já havia
+    fontes = lambda x: {k: x.get(k) or {} for k in ("cptec", "wg", "wrf")}
+    sem_hora = lambda f: {k: {s: {c: v for c, v in d.items() if c != "lido"} for s, d in g.items()} for k, g in f.items()}
+    if antiga.get("cptec") or antiga.get("wg"):
+        if sem_hora(fontes(antiga)) != sem_hora(fontes(prev)):
+            prev["anterior"] = {"lido": antiga.get("lido"), **fontes(antiga)}
+        elif antiga.get("anterior"):
+            prev["anterior"] = antiga["anterior"]
+
     # ---------- histórico ----------
     hist.setdefault("prev", {}); hist.setdefault("med", {}); hist.setdefault("clima", {})
     amanha = (hoje + dt.timedelta(days=1)).isoformat()

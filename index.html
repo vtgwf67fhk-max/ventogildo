@@ -202,7 +202,7 @@ if(!spots.length)spots=DEF.map(s=>({...s}));
 let cur=LS.get('cur',spots[0].id);if(!spots.some(s=>s.id===cur))cur=spots[0].id;
 let tab=LS.get('tab','prev');if(!['prev','hist','spots'].includes(tab))tab='prev';
 let logs=LS.get('logs',[]);
-let D={},st={},busy=false,cities=null,undo=null,toastT=0,nonce=Date.now();
+let D={},DA={},st={},busy=false,cities=null,undo=null,toastT=0,nonce=Date.now();
 const spot=id=>spots.find(s=>s.id===(id||cur))||spots[0];
 const saveSpots=()=>LS.set('spots',spots);
 
@@ -256,8 +256,8 @@ function demoFor(s){
     c[t]={ws:Math.max(0,ws*(.75+rnd()*.4)-1),neb:Math.round(30*q+rnd()*30),pp:dy===3&&hr>=15&&hr<=18?80:Math.round(rnd()*20)}}
   return{g,c};
 }
-function build(s){
-  const c={},w={};
+function build(s,J0=J,into=D){
+  const J=J0,c={},w={};
   const C=s.cp&&J?.cptec?.[s.cp.id];
   if(C){const[dd,hh]=C.run.split(' ');const[Y,M,Dd]=dd.split('-').map(Number);const run=Date.UTC(Y,M-1,Dd,+hh);
     C.vent.forEach((v,i)=>{c[key(new Date(run+i*36e5))]={ws:v==null?null:v*KN,neb:C.nebul[i],pp:C.pp[i]}})}
@@ -267,17 +267,18 @@ function build(s){
   if(RR){const[dd,hh]=RR.run.split(' ');const[Y,M,Dd]=dd.split('-').map(Number);const run=Date.UTC(Y,M-1,Dd,+hh);
     RR.vent.forEach((v,i)=>{r[key(new Date(run+i*36e5))]={ws:v==null?null:v*KN,cl:RR.cl[i],cm:RR.cm[i],ch:RR.ch[i]}})}
   const N=LS.get('nuv:'+s.id,null);
-  D[s.id]={c,w,r,noR:!RR,n:N&&N.lat===s.lat&&N.lon===s.lon?N.ser:{},demo:!C&&!W,noC:!C,noW:!W};
+  into[s.id]={c,w,r,noR:!RR,n:N&&N.lat===s.lat&&N.lon===s.lon?N.ser:{},demo:!C&&!W,noC:!C,noW:!W};
 }
+function buildAll(){spots.forEach(s=>build(s));DA={};if(J?.anterior)spots.forEach(s=>build(s,J.anterior,DA))}
 async function loadAll(force){
   busy=true;head();
-  await Promise.all([loadJSON(),...spots.map(s=>loadNuv(s,force))]);spots.forEach(build);
+  await Promise.all([loadJSON(),...spots.map(s=>loadNuv(s,force))]);buildAll();
   busy=false;render(true);
 }
 
 /* ---------- cruzamento ---------- */
-function hour(s,t){
-  const d=D[s.id];if(!d)return null;
+function hour(s,t,d=D[s.id]){
+  if(!d)return null;
   const c=d.c[t],w=wAt(d,t),rr=d.r?.[t];if(!c&&!w&&!rr)return null;
   const kc=kAj(s.id,'c'),kw=kAj(s.id,'w'),kr=kAj(s.id,'r');
   const rw0=rr?.ws??null,rw=rw0==null?null:rw0*kr;
@@ -302,11 +303,11 @@ function hour(s,t){
   return{t,h:+t.slice(11,13),v,fg,gf,mo:!!useMo,rw,rw0,nsrc,cl,cm,ch,cw,ws,wg,wd,cw0,ws0,adj:kc!==1||kw!==1,neb,pp,sky,r,reasons};
 }
 const SKY={limpo:'Céu limpo',altas:'Só nuvens altas',parcial:'Algumas nuvens baixas/médias',baixas:'Muitas nuvens baixas/médias',nublado:'Nublado',fechado:'Céu fechado'};
-function days(s){
+function days(s,dd=D[s.id]){
   const out=[];const t0=pdate(today());
   for(let k=0;k<5;k++){
     const d=new Date(t0);d.setDate(d.getDate()+k);const ds=key(d).slice(0,10);
-    const hrs=[];for(let h=H0;h<=H1;h++){const x=hour(s,`${ds}T${pad(h)}:00`);if(x)hrs.push(x)}
+    const hrs=[];for(let h=H0;h<=H1;h++){const x=hour(s,`${ds}T${pad(h)}:00`,dd);if(x)hrs.push(x)}
     if(!hrs.length)continue;
     let best=null,run=null;
     for(const x of hrs){if(x.r==='bom'&&x.h>=7&&x.h<=18){run=run?{...run,b:x.h,xs:[...run.xs,x]}:{a:x.h,b:x.h,xs:[x]};if(!best||run.xs.length>best.xs.length)best=run}else run=null}
@@ -331,6 +332,18 @@ function verdict(y){
 }
 // média e rajada finais em texto curto, para as etiquetas de veredito
 const mr=v=>v&&v.f!=null?`média ${r0(v.f)} · rajada ${r0(v.g)} nós`:'';
+// tendência: compara o dia com a leitura anterior (outra rodada das fontes)
+const RK={fraco:0,quase:1,forte:1,bom:2};
+function trend(s,y){
+  const A=J?.anterior;if(!A||!DA[s.id])return null;
+  const o=days(s,DA[s.id]).find(z=>z.ds===y.ds);if(!o)return null;
+  const v=verdict(y),u=verdict(o),pn=y.peak?.v,po=o.peak?.v;if(pn==null||po==null)return null;
+  const dv=Math.round(pn)-Math.round(po),dr=(RK[v.r]??0)-(RK[u.r]??0);
+  const up=dr>0||(dr===0&&dv>=1),dn=dr<0||(dr===0&&dv<=-1);
+  const L=new Date(A.lido),qd=isNaN(L)?'':`${pad(L.getDate())}/${pad(L.getMonth()+1)} às ${L.getHours()}h`;
+  const det=dr?`era ${RT[u.r].split(' · ')[0].toLowerCase()}, pico ${r0(po)} → ${r0(pn)} nós`:`pico ${r0(po)} → ${r0(pn)} nós`;
+  return{d:up?1:dn?-1:0,t:up?`↑ Melhorou · ${det}`:dn?`↓ Piorou · ${det}`:`= Igual à anterior · pico ${r0(pn)} nós`,q:qd};
+}
 function nextGood(s){for(const y of days(s)){const v=verdict(y);if(v.r==='bom')return{y,v}}return null}
 
 /* ---------- views ---------- */
@@ -392,14 +405,14 @@ function prevHTML(){
   const s=spot(),Y=days(s),d=D[s.id];
   if(d?.demo){const L=[s.wg?`<a class="btn" href="https://www.windguru.cz/${esc(encodeURIComponent(s.wg))}" target="_blank" rel="noopener">Windguru ↗</a>`:'',s.st?`<a class="btn ghost" href="https://www.windguru.cz/station/${esc(encodeURIComponent(s.st))}" target="_blank" rel="noopener">Estação ${esc(s.stn||s.st)} ↗</a>`:'',s.cp?`<a class="btn ghost" href="https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${esc(encodeURIComponent(s.cp.id))}.png" target="_blank" rel="noopener">Meteograma CPTEC ↗</a>`:''].join('');
     return`<main><div class="wrap"><h2 class="sec"><i></i>${esc(s.name)}</h2><div class="card">${busy?'<p style="margin:0">Carregando a última leitura…</p>':`<p style="margin:0 0 4px"><b>Ainda sem leitura para este spot.</b></p><p class="sub" style="margin:0">${jerr?'Não consegui abrir o arquivo de dados agora. ':''}A leitura automática cobre as cidades do CPTEC e os spots do Windguru já cadastrados. Se este spot é novo, peça ao Claude para incluí-lo. Enquanto isso, abra as fontes direto:</p><div class="acts">${L}</div>`}</div></div></main>`}
-  const cards=Y.map(y=>{const v=verdict(y);const sk=y.best?y.best.xs:y.hrs.filter(x=>x.h>=10&&x.h<=17);const skyK=(()=>{const c={};sk.forEach(x=>x.sky&&(c[x.sky]=(c[x.sky]||0)+1));return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]})();
+  const cards=Y.map(y=>{const v=verdict(y),tr=trend(s,y);const sk=y.best?y.best.xs:y.hrs.filter(x=>x.h>=10&&x.h<=17);const skyK=(()=>{const c={};sk.forEach(x=>x.sky&&(c[x.sky]=(c[x.sky]||0)+1));return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]})();
     return`<article class="day"><div class="dh"><b>${esc(dname(y.ds))}</b><span>${esc(dshort(y.ds))}</span></div>
-      <div class="tags"><span class="tag"><i style="background:${color(v.r)}"></i>${esc(v.t)}</span>${mr(v)?`<span class="tag">${esc(mr(v))}</span>`:''}${skyK?`<span class="tag"><i style="background:${skyK==='limpo'||skyK==='altas'?'var(--go)':skyK==='baixas'||skyK==='fechado'?'var(--stay)':'var(--cloud)'}"></i>${SKY[skyK]}</span>`:''}${y.storm?'<span class="tag"><i style="background:var(--tempo)"></i>Risco de chuva ou trovoada</span>':''}</div>
+      <div class="tags"><span class="tag"><i style="background:${color(v.r)}"></i>${esc(v.t)}</span>${mr(v)?`<span class="tag">${esc(mr(v))}</span>`:''}${skyK?`<span class="tag"><i style="background:${skyK==='limpo'||skyK==='altas'?'var(--go)':skyK==='baixas'||skyK==='fechado'?'var(--stay)':'var(--cloud)'}"></i>${SKY[skyK]}</span>`:''}${y.storm?'<span class="tag"><i style="background:var(--tempo)"></i>Risco de chuva ou trovoada</span>':''}${tr?`<span class="tag" title="${esc('Comparado com a previsão lida em '+tr.q)}"><i style="background:${tr.d>0?'var(--go)':tr.d<0?'var(--stay)':'var(--na)'}"></i>${esc(tr.t)}</span>`:''}</div>
       ${gridHTML(y)}</article>`}).join('');
   const mg=s.cp?`https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${encodeURIComponent(s.cp.id)}.png?v=${nonce}`:'';
   return heroHTML()+`<main><div class="wrap">
     <h2 class="sec"><i></i>${esc(s.name)}</h2>
-    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura as fontes com os pesos que ele aprendeu comparando com a estação. Pode ir quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média das fontes, até o app ter dias suficientes para aprender. Pode ir quando ela passa de ${esc(s.min)} nós de vento médio,`} a rajada final fica abaixo de ${esc(s.max)} nós, sem muitas nuvens baixas ou médias e sem chuva provável. Arriscado ir quando a final fica entre ${esc(s.min-3)} e ${esc(s.min)} nós, quando há muitas nuvens baixas ou médias, chuva provável ou rajada forte demais. Fique em casa quando a final fica abaixo de ${esc(s.min-3)} nós. WRF = meteograma do CPTEC (vento e nuvens lidos da imagem); Multi = multimodelo do CPTEC; WG = Windguru. As nuvens por altura vêm do WRF; se faltar, do GFS. Nuvens altas ou céu limpo costumam ajudar o vento; nuvens baixas e médias costumam atrapalhar.${d.noW?' Este spot não tem Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Na linha Final, o número grande é o vento médio e o pequeno embaixo é a rajada. A rajada final usa a proporção entre rajada e vento médio do Windguru naquela hora (ou da estação, se faltar). Valores em nós; chuva em %.</p>
+    <p class="sub">${MOD(s.id)?`A linha Final é a previsão do Ventogildo: mistura as fontes com os pesos que ele aprendeu comparando com a estação. Pode ir quando ela passa de ${esc(s.min)} nós,`:`A linha Final é a média das fontes, até o app ter dias suficientes para aprender. Pode ir quando ela passa de ${esc(s.min)} nós de vento médio,`} a rajada final fica abaixo de ${esc(s.max)} nós, sem muitas nuvens baixas ou médias e sem chuva provável. Arriscado ir quando a final fica entre ${esc(s.min-3)} e ${esc(s.min)} nós, quando há muitas nuvens baixas ou médias, chuva provável ou rajada forte demais. Fique em casa quando a final fica abaixo de ${esc(s.min-3)} nós. WRF = meteograma do CPTEC (vento e nuvens lidos da imagem); Multi = multimodelo do CPTEC; WG = Windguru. As nuvens por altura vêm do WRF; se faltar, do GFS. Nuvens altas ou céu limpo costumam ajudar o vento; nuvens baixas e médias costumam atrapalhar.${d.noW?' Este spot não tem Windguru.':''} O Windguru dá um valor a cada 2 ou 3 horas, e as horas entre eles usam o valor mais próximo. Na linha Final, o número grande é o vento médio e o pequeno embaixo é a rajada. A rajada final usa a proporção entre rajada e vento médio do Windguru naquela hora (ou da estação, se faltar). Valores em nós; chuva em %.${J?.anterior?.lido?` A etiqueta ↑ Melhorou / ↓ Piorou compara o pico final de cada dia com a previsão anterior, lida em ${esc((d=>`${pad(d.getDate())}/${pad(d.getMonth()+1)} às ${d.getHours()}h`)(new Date(J.anterior.lido)))}.`:''}</p>
     <div class="days">${cards||'<div class="card empty">Buscando previsões…</div>'}</div>
     <div class="key"><span><i style="background:var(--go)"></i>Pode ir</span><span><i style="background:var(--risk)"></i>Arriscado ir</span><span><i style="background:var(--stay)"></i>Fique em casa</span><span><i style="background:var(--na)"></i>Nuvens altas</span><span><i style="background:var(--nm)"></i>médias</span><span><i style="background:var(--nb)"></i>baixas</span></div>
 
@@ -541,7 +554,7 @@ document.addEventListener('submit',e=>{
     saveSpots();LS.set('wgset:'+s.id,true);toast('Spot salvo');loadAll();
   }
 });
-busy=true;spots.forEach(build);render();loadAll();
+busy=true;buildAll();render();loadAll();
 setInterval(()=>{if(!busy)head()},60000);
 }
 </script>
