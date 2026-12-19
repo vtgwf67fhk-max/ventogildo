@@ -20,7 +20,7 @@ responda e escreva tudo (textos do app, commits) em português.
 
 O app **não** busca CPTEC nem Windguru sozinho: lê `previsao.json` e `historico.json`.
 
-1. Uma **tarefa agendada** do Claude ("Ventogildo leitura", 5h43 e 11h43 de Brasília) roda numa
+1. Uma **tarefa agendada** do Claude ("Ventogildo leitura", a cada 3 h: 5h43, 8h43, 11h43, 14h43, 17h43 e 20h43 de Brasília) roda numa
    sessão nova no ambiente "Default" (a rede dele libera CPTEC, Windguru, `www.windguru.net` e INMET).
    Ela roda `python3 ler_fontes.py entrada.json`, que lê tudo sozinho: o JSON do CPTEC multimodelo
    por HTTP e as páginas do Windguru (tabela WG e estação 16542) num Chrome sem tela (Playwright).
