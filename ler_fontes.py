@@ -6,6 +6,8 @@ Uso: python3 ler_fontes.py entrada.json
 - Windguru (previsão WG e estação 16542): abre as páginas num Chrome sem tela (Playwright) e lê
   o que a página mostra: células da tabela WG (cada uma traz o horário em unixtime) e os rótulos
   do calendário "Rideable days" e do gráfico "Wind by hour of the day".
+- Aeroporto de Brasília (SBBR): baixa os METAR das últimas 24 h em aviationweather.gov. É só
+  referência para o Paranoá (em terra, a ~13 km da Concha Acústica).
 - INMET A001: a tabela do INMET pede reCAPTCHA; tenta, e se não sair em 40 s fica de fora.
 Bloco que falhar fica fora do entrada.json: o atualizar.py reaproveita o dado anterior.
 
@@ -28,6 +30,20 @@ def ler_cptec(k):
     run = itens[0]["date"][:13]  # "AAAA-MM-DD HH"
     return {"run": run, "vent": [x.get("vent") for x in itens],
             "nebul": [x.get("nebul") for x in itens], "pp": [x.get("prob_prec") for x in itens]}
+
+
+def ler_aeroporto():
+    req = urllib.request.Request("https://aviationweather.gov/api/data/metar?ids=SBBR&format=json&hours=24", headers=UA)
+    d = json.load(urllib.request.urlopen(req, timeout=60))
+    obs = {}
+    for x in d:
+        if x.get("wspd") is None: continue
+        t = dt.datetime.fromtimestamp(int(x["obsTime"]), TZ).strftime("%Y-%m-%dT%H:%M")
+        wd = x.get("wdir")  # "VRB" = direção variável
+        obs[t] = (x["wspd"], x.get("wgst"), wd if isinstance(wd, int) and x["wspd"] > 0 else None)
+    if not obs: raise RuntimeError("sem observações")
+    t = sorted(obs)
+    return {"t": t, "ws": [obs[k][0] for k in t], "wg": [obs[k][1] for k in t], "wd": [obs[k][2] for k in t]}
 
 
 def abrir(p):
@@ -134,6 +150,8 @@ def main():
     for k in CPTEC:
         try: ent["cptec"][k] = ler_cptec(k)
         except Exception as e: erros.append(f"CPTEC {k}: {e}")
+    try: ent["aeroporto"] = ler_aeroporto()
+    except Exception as e: erros.append(f"Aeroporto SBBR: {e}")
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
         b, pg = abrir(p)
@@ -154,6 +172,7 @@ def main():
     for k, v in ent["cptec"].items(): print(f"CPTEC {k}: rodada {v['run']}, {len(v['vent'])} h")
     for k, v in ent["wg"].items(): print(f"Windguru {k}: {v['upd']}, {len(v['t'])} horários")
     if "estacao_lagoa" in ent: print("Estação Lagoa:", {m: len(d) for m, d in ent["estacao_lagoa"].items()}, "dias")
+    if "aeroporto" in ent: print(f"Aeroporto SBBR: {len(ent['aeroporto']['t'])} observações, última {ent['aeroporto']['t'][-1]}")
     for e in erros: print("NÃO LIDO:", e)
 
 

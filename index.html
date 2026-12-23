@@ -401,6 +401,19 @@ function gridHTML(y){
   </div>`;
 }
 
+// vento medido no aeroporto (METAR SBBR): só referência no Paranoá; não entra na Final nem no veredito
+function aeroHTML(s){
+  const A=J?.aeroporto,i=(A?.t?.length||0)-1;if(s.id!=='paranoa'||i<0)return'';
+  const t=A.t[i],ds=t.slice(0,10),hm=x=>`${+x.slice(11,13)}h${x.slice(14,16)==='00'?'':x.slice(14,16)}`,at=new Date(t+':00-03:00').getTime();
+  if(Date.now()-at>24*36e5)return'';
+  const hj=A.t.map((x,k)=>k).filter(k=>A.t[k].slice(0,10)===ds),pk=hj.reduce((a,b)=>A.ws[b]>A.ws[a]?b:a,hj[0]);
+  const ws=A.ws[i],wd=A.wd[i];
+  return`<h2 class="sec"><i></i>Vento medido no aeroporto</h2>
+    <div class="card" data-aero><p style="margin:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:22px">${r0(ws)} nós</b>${A.wg[i]!=null?`<span>rajada ${r0(A.wg[i])}</span>`:''}${wd!=null?`<span>${arrow(wd,14)} <b>${card(wd)}</b></span>`:''}<span style="color:var(--muted)">${esc(dshort(ds))} às ${hm(t)}</span></p>
+    <p class="sub" style="margin:4px 0 0">Mais forte nesse dia: ${r0(A.ws[pk])} nós às ${hm(A.t[pk])}.</p>
+    <p class="sub" style="margin:8px 0 0"><b>Não é medição no lago.</b> É a estação do Aeroporto de Brasília, em terra, a uns 13 km da Concha Acústica. Serve só de referência: não muda a linha Final, o veredito nem os alertas.</p></div>`;
+}
+
 function prevHTML(){
   const s=spot(),Y=days(s),d=D[s.id];
   if(d?.demo){const L=[s.wg?`<a class="btn" href="https://www.windguru.cz/${esc(encodeURIComponent(s.wg))}" target="_blank" rel="noopener">Windguru ↗</a>`:'',s.st?`<a class="btn ghost" href="https://www.windguru.cz/station/${esc(encodeURIComponent(s.st))}" target="_blank" rel="noopener">Estação ${esc(s.stn||s.st)} ↗</a>`:'',s.cp?`<a class="btn ghost" href="https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${esc(encodeURIComponent(s.cp.id))}.png" target="_blank" rel="noopener">Meteograma CPTEC ↗</a>`:''].join('');
@@ -417,6 +430,8 @@ function prevHTML(){
     <div class="key"><span><i style="background:var(--go)"></i>Pode ir</span><span><i style="background:var(--risk)"></i>Arriscado ir</span><span><i style="background:var(--stay)"></i>Fique em casa</span><span><i style="background:var(--na)"></i>Nuvens altas</span><span><i style="background:var(--nm)"></i>médias</span><span><i style="background:var(--nb)"></i>baixas</span></div>
 
     <p class="sub" style="margin-top:12px"><a href="#" data-tabgo="hist" style="color:var(--blue2);font-weight:700">Ver quanto cada fonte acerta aqui →</a></p>
+
+    ${aeroHTML(s)}
 
     <h2 class="sec"><i></i>Conferir nas fontes</h2>
     <div class="days">
