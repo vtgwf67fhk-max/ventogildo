@@ -15,8 +15,8 @@ existir; senão `python3 -m playwright install chromium`).
 import json, sys, os, re, html, urllib.request, datetime as dt
 
 TZ = dt.timezone(dt.timedelta(hours=-3))
-CPTEC = ("2387", "2436")
-WG = ("30317", "1352197")
+CPTEC = ("2387", "2436", "4749")
+WG = ("30317", "1352197", "68535")
 ESTACAO = "16542"
 UA = {"User-Agent": "Mozilla/5.0 (Ventogildo)"}
 
@@ -61,8 +61,11 @@ def ler_wg(pg, k):
         g = re.search(r"\((\d+)°\)", c)
         wd.append(int(g.group(1)) if g else None)
     upd = re.search(r"Updated:\s*(?:<br>)?\s*([^<]+)", s)
-    return {"upd": "Updated: " + upd.group(1).strip() if upd else "", "modelo": "WG",
-            "t": t, "ws": ws, "wg": wg, "wd": wd}
+    out = {"upd": "Updated: " + upd.group(1).strip() if upd else "", "modelo": "WG",
+           "t": t, "ws": ws, "wg": wg, "wd": wd}
+    hs = [num(c) for _, c in linha("HTSGW")]  # altura das ondas (m): só existe nos spots de mar
+    if hs: out["hs"] = hs
+    return out
 
 
 MESES = {m: i for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July",
