@@ -14,7 +14,7 @@ responda e escreva tudo (textos do app, commits) em português.
 | id | Spot | Cidade CPTEC (id) | Windguru previsão | Medição real |
 |---|---|---|---|---|
 | `lagoa-formosa` | Lagoa Formosa (GO) | Planaltina GO (2436) | spot 1352197 | estação Windguru 16542 "Pontal da Lagoa" (pico diário) |
-| `paranoa` | Paranoá · Concha Acústica (DF) | Brasília (2387) | spot 30317 | INMET A001 (em terra, ~8 km do lago) |
+| `paranoa` | Paranoá · Concha Acústica (DF) | Brasília (2387) | spot 30317 | INMET A001 (em terra, ~8 km do lago); aeroporto SBBR só como referência |
 
 ## Como os dados chegam (tudo automático)
 
@@ -29,6 +29,9 @@ O app **não** busca CPTEC nem Windguru sozinho: lê `previsao.json` e `historic
 2. `atualizar.py` também baixa e lê sozinho o **meteograma WRF** do CPTEC (imagem PNG) via
    `wrf_meteograma.py` (precisa de Pillow): mede a linha de vento e as barras de nuvens
    baixas/médias/altas. O CPTEC não publica esses números de outro jeito.
+   O vento medido no aeroporto (METAR SBBR, aviationweather.gov) vai em `previsao.json` →
+   `aeroporto` e aparece só no Paranoá, como referência (em terra, ~13 km da Concha). Não entra em
+   `historico.json`, no modelo, no veredito nem nos alertas.
 3. A tarefa publica os dois JSON no artifact e dá push deles no GitHub.
 
 Por que assim: em 18/12/2026 a tarefa antiga rodava num ambiente sem navegador na nuvem, sem

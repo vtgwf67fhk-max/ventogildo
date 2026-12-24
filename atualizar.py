@@ -8,7 +8,8 @@ entrada.json (transcrito do navegador):
  "wg": {"30317": {"upd": "...", "modelo": "WG", "t": ["AAAA-MM-DDTHH:00" hora local], "ws": [nós], "wg": [nós], "wd": [graus|null]}, "1352197": {...}},
  "estacao_lagoa": {"AAAA-MM": {"1": 10, "2": 7, ...}},      # pico diário medido (maior média horária de dia), nós
  "clima_lagoa": {"mes": "AAAA-MM", "media": [24 nós], "raj": [24 nós]},
- "inmet_a001": {"AAAA-MM-DD": [[hora_utc, vel_m_s, raj_m_s], ...]}
+ "inmet_a001": {"AAAA-MM-DD": [[hora_utc, vel_m_s, raj_m_s], ...]},
+ "aeroporto": {"t": ["AAAA-MM-DDTHH:MM" hora local], "ws": [nós], "wg": [nós|null], "wd": [graus|null]}  # METAR SBBR, só referência
 }
 Qualquer bloco pode faltar; o que faltar é reaproveitado do previsao.json/historico.json anteriores.
 "sem_mudanca": ["CPTEC 2387", "Windguru 30317", ...] marca blocos que não foram lidos porque a fonte
@@ -140,6 +141,20 @@ def conferir_inmet(I, hoje):
         if None in hs or not all(isinstance(h, int) and 0 <= h <= 23 for h in hs): return "hora UTC ilegível"
         if len(set(hs)) != len(hs): return "hora repetida"
         if not all(_num(l[1], 0, 40, True) and _num(l[2], 0, 60, True) for l in linhas): return "vento fora de faixa (m/s)"
+    return None
+
+def conferir_aeroporto(A, agora):
+    if not isinstance(A, dict): return "formato"
+    t = A.get("t") or []; n = len(t)
+    if not n: return "sem observações"
+    if not (len(A.get("ws") or []) == len(A.get("wg") or []) == len(A.get("wd") or []) == n): return "listas de tamanhos diferentes"
+    try: ts = [dt.datetime.fromisoformat(x) for x in t]
+    except Exception: return "horário ilegível"
+    if any(b <= a for a, b in zip(ts, ts[1:])): return "horários fora de ordem"
+    if ts[-1] > agora.astimezone(TZ).replace(tzinfo=None) + dt.timedelta(hours=1): return "observação no futuro"
+    if not all(_num(v, 0, 80) for v in A["ws"]): return "vento fora de 0–80 nós"
+    if not all(_num(v, 0, 100, True) for v in A["wg"]): return "rajada fora de 0–100 nós"
+    if not all(_num(v, 0, 360, True) for v in A["wd"]): return "direção fora de 0–360°"
     return None
 
 def checar(argv):
@@ -278,6 +293,14 @@ def main():
         if ent.get(chave) is None: continue
         erro = fn(ent[chave])
         if erro: falhas.append(f"{nome} ({erro})"); ent[chave] = None
+    # aeroporto (METAR SBBR): só referência mostrada no Paranoá. Não entra em hist["med"], para não
+    # influenciar o modelo, o veredito nem os alertas: é em terra, a ~13 km da Concha Acústica.
+    if antiga.get("aeroporto"): prev["aeroporto"] = antiga["aeroporto"]
+    if ent.get("aeroporto") is None: falhas.append("Aeroporto SBBR")
+    else:
+        erro = conferir_aeroporto(ent["aeroporto"], agora)
+        if erro: falhas.append(f"Aeroporto SBBR ({erro})")
+        else: prev["aeroporto"] = ent["aeroporto"]
     # WRF do CPTEC: lido direto do meteograma (imagem), sem navegador
     prev["wrf"] = dict(antiga.get("wrf", {}))
     try:
