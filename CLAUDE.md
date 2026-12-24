@@ -15,6 +15,17 @@ responda e escreva tudo (textos do app, commits) em português.
 |---|---|---|---|---|
 | `lagoa-formosa` | Lagoa Formosa (GO) | Planaltina GO (2436) | spot 1352197 | estação Windguru 16542 "Pontal da Lagoa" (pico diário) |
 | `paranoa` | Paranoá · Concha Acústica (DF) | Brasília (2387) | spot 30317 | INMET A001 (em terra, ~8 km do lago) |
+| `cumbuco` | Cumbuco (CE), **modo viagem** | Caucaia (4749) | spot 68535 (com ondas) | não lê; link para a estação Windguru 2653 |
+
+## Modo viagem (praia)
+
+- Spot com `viagem:true` em `DEF`. O botão ✈ no cabeçalho entra e sai; em casa, o resumo ignora os spots de viagem.
+- Maré: calculada no app (`MARE`, harmônicas ajustadas à tábua do Pecém); não depende de site.
+- Verde só com vento bom **e** maré baixa (±1h45). Enchendo = mais ondulação; cheia = onda na beira;
+  secando = difícil decolar e sair do mar: os três viram "Arriscado ir". Vento da terra para o mar também.
+- Wing 6.5 ou 5.0: troca em `troca` nós de média (18) ou `troca + 7` de rajada; ajustável em Spots.
+- Em `atualizar.py`, `aviso: False` deixa o spot fora do aviso de janela.
+- O repositório e o site são públicos: não escreva dados pessoais do velejador nem datas de viagem.
 
 ## Como os dados chegam (tudo automático)
 
@@ -28,7 +39,7 @@ O app **não** busca CPTEC nem Windguru sozinho: lê `previsao.json` e `historic
    O INMET A001 pede reCAPTCHA: o leitor tenta e, se não sair, segue sem ele.
 2. `atualizar.py` também baixa e lê sozinho o **meteograma WRF** do CPTEC (imagem PNG) via
    `wrf_meteograma.py` (precisa de Pillow): mede a linha de vento e as barras de nuvens
-   baixas/médias/altas. O CPTEC não publica esses números de outro jeito.
+   baixas/médias/altas. O eixo do vento muda por cidade e por rodada, e é lido dos rótulos (`_eixo`). O CPTEC não publica esses números de outro jeito.
 3. A tarefa publica os dois JSON no artifact e dá push deles no GitHub.
 
 Por que assim: em 18/12/2026 a tarefa antiga rodava num ambiente sem navegador na nuvem, sem

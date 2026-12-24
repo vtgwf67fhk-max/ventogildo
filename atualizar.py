@@ -5,7 +5,7 @@ entrada.json (transcrito do navegador):
 {
  "agora": "2026-12-18T08:45:00Z",
  "cptec": {"2387": {"run": "AAAA-MM-DD HH", "vent": [144 m/s], "nebul": [144], "pp": [144]}, "2436": {...}},
- "wg": {"30317": {"upd": "...", "modelo": "WG", "t": ["AAAA-MM-DDTHH:00" hora local], "ws": [nós], "wg": [nós], "wd": [graus|null]}, "1352197": {...}},
+ "wg": {"30317": {"upd": "...", "modelo": "WG", "t": ["AAAA-MM-DDTHH:00" hora local], "ws": [nós], "wg": [nós], "wd": [graus|null], "hs": [ondas em m, só no mar]}, "1352197": {...}},
  "estacao_lagoa": {"AAAA-MM": {"1": 10, "2": 7, ...}},      # pico diário medido (maior média horária de dia), nós
  "clima_lagoa": {"mes": "AAAA-MM", "media": [24 nós], "raj": [24 nós]},
  "inmet_a001": {"AAAA-MM-DD": [[hora_utc, vel_m_s, raj_m_s], ...]}
@@ -30,7 +30,11 @@ MINIMO = 10             # nós, para o aviso
 SPOTS = {
     "paranoa": {"nome": "Paranoá", "cp": "2387", "wg": "30317", "med": "INMET A001 (Brasília, em terra)"},
     "lagoa-formosa": {"nome": "Lagoa Formosa", "cp": "2436", "wg": "1352197", "med": "estação Pontal da Lagoa"},
+    # modo viagem: sem medição para aprender e sem aviso de janela (o app cruza com a maré)
+    "cumbuco": {"nome": "Cumbuco", "cp": "4749", "wg": "68535", "med": None, "aviso": False},
 }
+CPS = [s["cp"] for s in SPOTS.values()]
+WGS = [s["wg"] for s in SPOTS.values()]
 
 def load(p, d):
     try:
@@ -110,6 +114,7 @@ def conferir_wg(W, agora):
     inv = sum(1 for a, b in zip(W["ws"], W["wg"]) if a is not None and b is not None and b < a - 1)
     if inv > 2: return f"rajada menor que o vento em {inv} horários (linhas trocadas ou deslocadas?)"
     if not all(_num(v, 0, 360, True) for v in W["wd"]): return "direção fora de 0–360°"
+    if "hs" in W and not (len(W["hs"]) == n and all(_num(v, 0, 15, True) for v in W["hs"])): return "ondas fora de 0–15 m"
     if not str(W.get("upd", "")).startswith("Updated"): return "sem o texto Updated"
     return None
 
@@ -150,12 +155,12 @@ def checar(argv):
     agora = dt.datetime.fromisoformat(car.get("agora", dt.datetime.now(dt.timezone.utc).isoformat()).replace("Z", "+00:00"))
     ontem = (agora.astimezone(TZ).date() - dt.timedelta(days=1)).isoformat()
     ler = []
-    for k in ("2387", "2436"):
+    for k in CPS:
         novo, velho = (car.get("cptec") or {}).get(k), (antiga.get("cptec") or {}).get(k, {}).get("run")
         igual = novo is not None and novo == velho
         print(f"CPTEC {k}: {'IGUAL' if igual else 'MUDOU'} ({velho} -> {novo})")
         if not igual: ler.append(f"CPTEC {k}")
-    for k in ("30317", "1352197"):
+    for k in WGS:
         novo, velho = (car.get("wg") or {}).get(k), (antiga.get("wg") or {}).get(k, {}).get("upd")
         igual = novo is not None and novo == velho
         print(f"Windguru {k}: {'IGUAL' if igual else 'MUDOU'} ({velho} -> {novo})")
@@ -255,7 +260,7 @@ def main():
     # ---------- previsao.json ----------
     prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": dict(antiga.get("cptec", {})), "wg": dict(antiga.get("wg", {}))}
     falhas, sem = [], set(ent.get("sem_mudanca") or [])
-    for k in ("2387", "2436"):
+    for k in CPS:
         C = (ent.get("cptec") or {}).get(k)
         if C is None:
             if f"CPTEC {k}" not in sem: falhas.append(f"CPTEC {k}")
@@ -263,7 +268,7 @@ def main():
         erro = conferir_cptec(C, prev["cptec"].get(k))
         if erro: falhas.append(f"CPTEC {k} ({erro})")
         else: prev["cptec"][k] = C
-    for k in ("30317", "1352197"):
+    for k in WGS:
         W = (ent.get("wg") or {}).get(k)
         if W is None:
             if f"Windguru {k}" not in sem: falhas.append(f"Windguru {k}")
@@ -283,7 +288,7 @@ def main():
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import wrf_meteograma
-        for k in ("2387", "2436"):
+        for k in CPS:
             try: prev["wrf"][k] = wrf_meteograma.ler(k)
             except Exception as e: falhas.append(f"WRF {k} ({e})")
     except ImportError:
@@ -401,7 +406,7 @@ def main():
                     run += 1; ini = h if run == 1 else ini
                     if run > best: best, janela = run, (ini, h)
                 else: run = 0
-            if best >= 2 and (i > 0 or agora.astimezone(TZ).hour < janela[1]):
+            if s.get("aviso", True) and best >= 2 and (i > 0 or agora.astimezone(TZ).hour < janela[1]):
                 quando = "hoje" if i == 0 else "amanhã" if i == 1 else f"{d[8:]}/{d[5:7]}"
                 alertas.append(f"{s['nome']} {quando} das {janela[0]}h às {janela[1] + 1}h")
         linhas.append(f"{s['nome']}: " + "; ".join(picos))
