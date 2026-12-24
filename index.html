@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ventogildo</title>
+<meta name="versao" content="2026-12-24.2">
 <meta name="claude:search" content="Ventogildo: app de vento para wingfoil que cruza a previsão multimodelo do CPTEC com a do Windguru, hora a hora, para cada spot, a partir de leituras feitas duas vezes por dia. Mostra a melhor janela para velejar nos próximos 5 dias entre todos os spots, vento médio, rajada, direção, nebulosidade e chance de chuva. Tem diário de sessões e cadastro de spots, com visual inspirado em Brasília: Lago Paranoá e Ponte JK. Modo viagem para Cumbuco (CE), que cruza o vento com a maré e indica a Wing do dia. Aprende sozinho comparando as previsões com o vento medido nas estações.">
 <meta name="theme-color" content="#1747a6">
 <link rel="manifest" href="manifest.webmanifest">
@@ -213,7 +214,11 @@ let spots=LS.get('spots',DEF).map(s=>{const d=DEF.find(x=>x.id===s.id),u=LS.get(
 {const v=DEF.find(x=>x.viagem);if(!LS.get('tem:'+v.id,false)){if(!spots.some(s=>s.id===v.id))spots.push({...v});LS.set('tem:'+v.id,true)}}
 if(!spots.length)spots=DEF.map(s=>({...s}));
 let cur=LS.get('cur',spots[0].id);if(!spots.some(s=>s.id===cur))cur=spots[0].id;
-let tab=LS.get('tab','prev');if(!['prev','hist','spots'].includes(tab))tab='prev';
+// link direto: ...?viagem abre já no modo viagem
+let direto=false;{const u=new URL(location.href),v=spots.find(s=>s.viagem);
+  if(u.searchParams.has('viagem')){if(v){if(!spots.find(s=>s.id===cur)?.viagem)LS.set('casa',cur);cur=v.id;LS.set('cur',cur);direto=true}
+    u.searchParams.delete('viagem');try{history.replaceState(null,'',u)}catch(e){}}}
+let tab=direto?'prev':LS.get('tab','prev');if(!['prev','hist','spots'].includes(tab))tab='prev';
 let logs=LS.get('logs',[]);
 let D={},DA={},st={},busy=false,cities=null,undo=null,toastT=0,nonce=Date.now();
 const spot=id=>spots.find(s=>s.id===(id||cur))||spots[0];
@@ -314,8 +319,9 @@ function build(s,J0=J,into=D){
   into[s.id]={c,w,r,noR:!RR,n:N&&N.lat===s.lat&&N.lon===s.lon?N.ser:{},demo:!C&&!W,noC:!C,noW:!W};
 }
 function buildAll(){spots.forEach(s=>build(s));DA={};if(J?.anterior)spots.forEach(s=>build(s,J.anterior,DA))}
+let lidoEm=0;
 async function loadAll(force){
-  busy=true;head();
+  busy=true;lidoEm=Date.now();head();
   await Promise.all([loadJSON(),...spots.map(s=>loadNuv(s,force))]);buildAll();
   busy=false;render(true);
 }
@@ -652,7 +658,16 @@ document.addEventListener('submit',e=>{
     saveSpots();LS.set('wgset:'+s.id,true);toast('Spot salvo');loadAll();
   }
 });
-busy=true;buildAll();render();loadAll();
+// O iPhone guarda a página antiga (cache e app reaberto da tela de início): se o site tem versão mais nova, recarrega
+async function renovar(){
+  if(self!==top||tab==='spots')return;
+  try{const r=await fetch(location.pathname,{cache:'no-store'}),n=r.ok&&(await r.text()).match(/<meta name="versao" content="([^"]+)"/)?.[1],u=new URL(location.href);
+    if(n&&n!==$('meta[name=versao]').content&&u.searchParams.get('v')!==n){u.searchParams.set('v',n);location.replace(u)}
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;renovar();if(!busy&&tab!=='spots'&&Date.now()-lidoEm>10*6e4)loadAll()});
+addEventListener('pageshow',e=>{if(e.persisted)renovar()});
+busy=true;buildAll();render();loadAll();renovar();
 setInterval(()=>{if(!busy)head()},60000);
 }
 </script>

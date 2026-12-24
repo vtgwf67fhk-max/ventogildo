@@ -20,6 +20,8 @@ responda e escreva tudo (textos do app, commits) em português.
 ## Modo viagem (praia)
 
 - Spot com `viagem:true` em `DEF`. O botão ✈ no cabeçalho entra e sai; em casa, o resumo ignora os spots de viagem.
+- Link direto: `https://vtgwf67fhk-max.github.io/ventogildo/?viagem`. `renovar()` recarrega a página quando o site
+  tem versão mais nova (o iPhone guarda a antiga em cache): **mude `<meta name="versao">` a cada mudança no `index.html`**.
 - Maré: calculada no app (`MARE`, harmônicas ajustadas à tábua do Pecém); não depende de site.
 - Verde só com vento bom **e** maré baixa (±1h45). Enchendo = mais ondulação; cheia = onda na beira;
   secando = difícil decolar e sair do mar: os três viram "Arriscado ir". Vento da terra para o mar também.
