@@ -16,12 +16,14 @@ responda e escreva tudo (textos do app, commits) em português.
 | `lagoa-formosa` | Lagoa Formosa (GO) | Planaltina GO (2436) | spot 1352197 | estação Windguru 16542 "Pontal da Lagoa" (pico diário) |
 | `paranoa` | Paranoá · Concha Acústica (DF) | Brasília (2387) | spot 30317 | INMET A001 (em terra, ~8 km do lago) |
 | `cumbuco` | Cumbuco (CE), **modo viagem** | Caucaia (4749) | spot 68535 (com ondas) | não lê; link para a estação Windguru 2653 |
+| `cauipe` | Lagoa do Cauípe (CE), **modo viagem** | Caucaia (4749) | spot 209220 (na lagoa) | não lê |
 
-## Modo viagem (praia)
+## Modo viagem
 
 - Spot com `viagem:true` em `DEF`. O botão ✈ no cabeçalho entra e sai; em casa, o resumo ignora os spots de viagem.
 - Link direto: `https://vtgwf67fhk-max.github.io/ventogildo/?viagem`. `renovar()` recarrega a página quando o site
   tem versão mais nova (o iPhone guarda a antiga em cache): **mude `<meta name="versao">` a cada mudança no `index.html`**.
+- `mare:true` liga maré, ondas e as regras de praia abaixo (só Cumbuco). O Cauípe é lagoa: só vento e Wing. `?viagem=cauipe` abre nele.
 - Maré: calculada no app (`MARE`, harmônicas ajustadas à tábua do Pecém); não depende de site.
 - Verde só com vento bom **e** maré baixa (±1h45). Enchendo = mais ondulação; cheia = onda na beira;
   secando = difícil decolar e sair do mar: os três viram "Arriscado ir". Vento da terra para o mar também.

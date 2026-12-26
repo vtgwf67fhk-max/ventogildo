@@ -32,8 +32,9 @@ SPOTS = {
     "lagoa-formosa": {"nome": "Lagoa Formosa", "cp": "2436", "wg": "1352197", "med": "estação Pontal da Lagoa"},
     # modo viagem: sem medição para aprender e sem aviso de janela (o app cruza com a maré)
     "cumbuco": {"nome": "Cumbuco", "cp": "4749", "wg": "68535", "med": None, "aviso": False},
+    "cauipe": {"nome": "Lagoa do Cauípe", "cp": "4749", "wg": "209220", "med": None, "aviso": False},
 }
-CPS = [s["cp"] for s in SPOTS.values()]
+CPS = list(dict.fromkeys(s["cp"] for s in SPOTS.values()))  # Cumbuco e Cauípe usam a mesma cidade
 WGS = [s["wg"] for s in SPOTS.values()]
 
 def load(p, d):

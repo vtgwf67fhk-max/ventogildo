@@ -16,7 +16,7 @@ import json, sys, os, re, html, urllib.request, datetime as dt
 
 TZ = dt.timezone(dt.timedelta(hours=-3))
 CPTEC = ("2387", "2436", "4749")
-WG = ("30317", "1352197", "68535")
+WG = ("30317", "1352197", "68535", "209220")
 ESTACAO = "16542"
 UA = {"User-Agent": "Mozilla/5.0 (Ventogildo)"}
 
