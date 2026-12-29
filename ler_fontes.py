@@ -17,10 +17,10 @@ import json, sys, os, re, html, urllib.request, datetime as dt
 
 TZ = dt.timezone(dt.timedelta(hours=-3))
 CPTEC = ("2387", "2436", "4749")
-WG = ("30317", "1352197", "68535", "209220")
-VIAGEM = ("68535", "209220")  # nestes lê também o ECMWF, na mesma página
+WG = ("30317", "1352197", "209220")
+VIAGEM = ("209220",)  # nestes lê também o ECMWF, na mesma página
 ESTACAO = "16542"          # Lagoa Formosa
-ESTACAO_CUMBUCO = "2653"   # praia do Cumbuco (serve também para o Cauípe, a uns 5 km)
+ESTACAO_CUMBUCO = "2653"   # praia do Cumbuco: medição usada para o Cauípe, a uns 5 km
 UA = {"User-Agent": "Mozilla/5.0 (Ventogildo)"}
 
 

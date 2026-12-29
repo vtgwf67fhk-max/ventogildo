@@ -31,16 +31,17 @@ MINIMO = 10             # nós, para o aviso
 SPOTS = {
     "paranoa": {"nome": "Paranoá", "cp": "2387", "wg": "30317", "med": "INMET A001 (Brasília, em terra)"},
     "lagoa-formosa": {"nome": "Lagoa Formosa", "cp": "2436", "wg": "1352197", "med": "estação Pontal da Lagoa"},
-    # modo viagem: sem aviso de janela (o app cruza com a maré). O multimodelo do CPTEC é de Caucaia,
-    # no interior, e fica muito abaixo do vento da praia, e o usuário pediu para
-    # deixar o CPTEC fora daqui: a mistura usa Windguru (w) e ECMWF (e), o modelo padrão do Windy.
-    "cumbuco": {"nome": "Cumbuco", "cp": "4749", "wg": "68535", "med": "estação Cumbuco Ocean View",
-                "aviso": False, "fontes": ("w", "e")},
+    # modo viagem: sem aviso de janela. O multimodelo do CPTEC é de Caucaia, no interior, e fica muito
+    # abaixo do vento do litoral; o usuário pediu para deixar o CPTEC fora daqui: a mistura usa
+    # Windguru (w) e ECMWF (e), o modelo padrão do Windy.
     # sem estação na lagoa: usa a de Cumbuco e, até ter 5 dias próprios, o que o app aprendeu lá
     "cauipe": {"nome": "Lagoa do Cauípe", "cp": "4749", "wg": "209220", "med": "estação Cumbuco Ocean View (a uns 5 km)",
                "aviso": False, "fontes": ("w", "e"), "herda": "cumbuco"},
 }
-CPS = list(dict.fromkeys(s["cp"] for s in SPOTS.values()))  # Cumbuco e Cauípe usam a mesma cidade
+# spots que saíram do app: sem previsão nova, mas o histórico deles ainda ensina quem os "herda"
+ANTIGOS = {"cumbuco": {"nome": "Cumbuco", "fontes": ("w", "e")}}
+APRENDE = {**SPOTS, **ANTIGOS}
+CPS = list(dict.fromkeys(s["cp"] for s in SPOTS.values()))
 WGS = [s["wg"] for s in SPOTS.values()]
 
 def load(p, d):
@@ -280,7 +281,7 @@ def main():
     hoje = agora.astimezone(TZ).date()
 
     # ---------- previsao.json ----------
-    prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": dict(antiga.get("cptec", {})), "wg": dict(antiga.get("wg", {}))}
+    prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": dict(antiga.get("cptec", {})), "wg": {k: v for k, v in antiga.get("wg", {}).items() if k in WGS}}
     falhas, sem = [], set(ent.get("sem_mudanca") or [])
     for k in CPS:
         C = (ent.get("cptec") or {}).get(k)
@@ -299,7 +300,7 @@ def main():
         if erro: falhas.append(f"Windguru {k} ({erro})")
         else: prev["wg"][k] = W
     # ECMWF: só nos spots de viagem, lido na página do Windguru
-    prev["ec"] = dict(antiga.get("ec", {}))
+    prev["ec"] = {k: v for k, v in antiga.get("ec", {}).items() if k in WGS}
     for k in (s["wg"] for s in SPOTS.values() if "e" in s.get("fontes", ())):
         E = (ent.get("ec") or {}).get(k)
         erro = "não lido" if E is None else conferir_ec(E, agora)
@@ -394,7 +395,7 @@ def main():
 
     # ---------- ajuste aprendido ----------
     hist["ajuste"] = {}
-    for sid in SPOTS:
+    for sid in APRENDE:
         P, M = hist["prev"].get(sid, {}), hist["med"].get(sid, {})
         aj = {}
         for src in ("c", "w", "r", "e"):
@@ -409,11 +410,11 @@ def main():
             aj[src] = {"n": n, "k": round(k, 3), "erro": round(e0, 1), "erro_aj": round(e1, 1), "vies": round(vies, 1), "usar": n >= 5}
         hist["ajuste"][sid] = aj
     hist["modelo"] = {sid: aprender(hist["prev"].get(sid, {}), hist["med"].get(sid, {}), hoje.isoformat(), s.get("fontes"))
-                      for sid, s in SPOTS.items()}
+                      for sid, s in APRENDE.items()}
     for sid, s in SPOTS.items():  # poucos dias próprios: usa o ajuste do spot vizinho
         pai = s.get("herda")
         if pai and not hist["modelo"][sid]["usar"] and hist["modelo"][pai]["usar"]:
-            hist["modelo"][sid] = {**hist["modelo"][pai], "herdado": SPOTS[pai]["nome"]}
+            hist["modelo"][sid] = {**hist["modelo"][pai], "herdado": APRENDE[pai]["nome"]}
         if pai:  # fator de cada fonte: idem
             for f, a in hist["ajuste"][pai].items():
                 if a.get("usar") and not hist["ajuste"][sid].get(f, {}).get("usar"): hist["ajuste"][sid][f] = a
