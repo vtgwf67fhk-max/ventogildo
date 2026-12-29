@@ -15,8 +15,8 @@ responda e escreva tudo (textos do app, commits) em português.
 |---|---|---|---|---|
 | `lagoa-formosa` | Lagoa Formosa (GO) | Planaltina GO (2436) | spot 1352197 | estação Windguru 16542 "Pontal da Lagoa" (pico diário) |
 | `paranoa` | Paranoá · Concha Acústica (DF) | Brasília (2387) | spot 30317 | INMET A001 (em terra, ~8 km do lago) |
-| `cumbuco` | Cumbuco (CE), **modo viagem** | Caucaia (4749) | spot 68535 (com ondas) | não lê; link para a estação Windguru 2653 |
-| `cauipe` | Lagoa do Cauípe (CE), **modo viagem** | Caucaia (4749) | spot 209220 (na lagoa) | não lê |
+| `cumbuco` | Cumbuco (CE), **modo viagem** | Caucaia (4749) | spot 68535 (com ondas) | estação Windguru 2653 "Cumbuco Ocean View" (pico diário) |
+| `cauipe` | Lagoa do Cauípe (CE), **modo viagem** | Caucaia (4749) | spot 209220 (na lagoa) | a mesma 2653, na praia, a uns 5 km |
 
 ## Modo viagem
 
@@ -27,7 +27,10 @@ responda e escreva tudo (textos do app, commits) em português.
 - Maré: calculada no app (`MARE`, harmônicas ajustadas à tábua do Pecém); não depende de site.
 - Verde só com vento bom **e** maré baixa (±1h45). Enchendo = mais ondulação; cheia = onda na beira;
   secando = difícil decolar e sair do mar: os três viram "Arriscado ir". Vento da terra para o mar também.
-- Wing 6.5 ou 5.0: troca em `troca` nós de média (18) ou `troca + 7` de rajada; ajustável em Spots.
+- Wing 6.5 ou 5.0: troca em `troca` nós de média (16) ou `troca + 7` de rajada; ajustável em Spots.
+- Vento da viagem = Windguru (`w`) e ECMWF (`e`, IFS-HRES 9 km, o modelo padrão do Windy, lido em outra tabela da mesma página do
+  Windguru; fica em `previsao.json` → `ec`). O usuário pediu para tirar o CPTEC daqui: `fora:['c','r']` no app, `fontes: ("w", "e")` em
+  `atualizar.py`; ele só fornece nuvens e chuva. O Cauípe `herda` os fatores de Cumbuco até ter 5 dias próprios.
 - Em `atualizar.py`, `aviso: False` deixa o spot fora do aviso de janela.
 - O repositório e o site são públicos: não escreva dados pessoais do velejador nem datas de viagem.
 

@@ -7,6 +7,7 @@ entrada.json (transcrito do navegador):
  "cptec": {"2387": {"run": "AAAA-MM-DD HH", "vent": [144 m/s], "nebul": [144], "pp": [144]}, "2436": {...}},
  "wg": {"30317": {"upd": "...", "modelo": "WG", "t": ["AAAA-MM-DDTHH:00" hora local], "ws": [nós], "wg": [nós], "wd": [graus|null], "hs": [ondas em m, só no mar]}, "1352197": {...}},
  "estacao_lagoa": {"AAAA-MM": {"1": 10, "2": 7, ...}},      # pico diário medido (maior média horária de dia), nós
+ "estacao_cumbuco" e "clima_cumbuco": iguais aos da Lagoa, da estação 2653
  "clima_lagoa": {"mes": "AAAA-MM", "media": [24 nós], "raj": [24 nós]},
  "inmet_a001": {"AAAA-MM-DD": [[hora_utc, vel_m_s, raj_m_s], ...]}
 }
@@ -30,9 +31,14 @@ MINIMO = 10             # nós, para o aviso
 SPOTS = {
     "paranoa": {"nome": "Paranoá", "cp": "2387", "wg": "30317", "med": "INMET A001 (Brasília, em terra)"},
     "lagoa-formosa": {"nome": "Lagoa Formosa", "cp": "2436", "wg": "1352197", "med": "estação Pontal da Lagoa"},
-    # modo viagem: sem medição para aprender e sem aviso de janela (o app cruza com a maré)
-    "cumbuco": {"nome": "Cumbuco", "cp": "4749", "wg": "68535", "med": None, "aviso": False},
-    "cauipe": {"nome": "Lagoa do Cauípe", "cp": "4749", "wg": "209220", "med": None, "aviso": False},
+    # modo viagem: sem aviso de janela (o app cruza com a maré). O multimodelo do CPTEC é de Caucaia,
+    # no interior, e fica muito abaixo do vento da praia, e o usuário pediu para
+    # deixar o CPTEC fora daqui: a mistura usa Windguru (w) e ECMWF (e), o modelo padrão do Windy.
+    "cumbuco": {"nome": "Cumbuco", "cp": "4749", "wg": "68535", "med": "estação Cumbuco Ocean View",
+                "aviso": False, "fontes": ("w", "e")},
+    # sem estação na lagoa: usa a de Cumbuco e, até ter 5 dias próprios, o que o app aprendeu lá
+    "cauipe": {"nome": "Lagoa do Cauípe", "cp": "4749", "wg": "209220", "med": "estação Cumbuco Ocean View (a uns 5 km)",
+               "aviso": False, "fontes": ("w", "e"), "herda": "cumbuco"},
 }
 CPS = list(dict.fromkeys(s["cp"] for s in SPOTS.values()))  # Cumbuco e Cauípe usam a mesma cidade
 WGS = [s["wg"] for s in SPOTS.values()]
@@ -119,6 +125,19 @@ def conferir_wg(W, agora):
     if not str(W.get("upd", "")).startswith("Updated"): return "sem o texto Updated"
     return None
 
+def conferir_ec(E, agora):
+    if not isinstance(E, dict): return "formato"
+    t = E.get("t") or []; n = len(t)
+    if n < 15: return f"só {n} horários"
+    if not (len(E.get("ws") or []) == len(E.get("wg") or []) == n): return "listas de tamanhos diferentes"
+    try: ts = [dt.datetime.fromisoformat(x) for x in t]
+    except Exception: return "horário ilegível"
+    if any(b <= a for a, b in zip(ts, ts[1:])): return "horários fora de ordem"
+    if abs((ts[0] - agora.astimezone(TZ).replace(tzinfo=None)).total_seconds()) > 36 * 3600: return "primeiro horário longe de hoje"
+    if not all(_num(v, 0, 80) for v in E["ws"]): return "vento fora de 0–80 nós"
+    if not all(_num(v, 0, 120, True) for v in E["wg"]): return "rajada fora de 0–120 nós"
+    return None
+
 def conferir_estacao(E, hoje):
     if not isinstance(E, dict): return "formato"
     for mes, dias in E.items():
@@ -174,8 +193,9 @@ def checar(argv):
     print("LER: " + ", ".join(ler) if ler else "NADA NOVO")
 
 # ---------- modelo Ventogildo: mistura aprendida das fontes ----------
+# e = ECMWF (só nos spots de viagem)
 # Fontes: c = CPTEC multimodelo, w = Windguru, r = WRF do CPTEC (meteograma)
-NOMES = {"c": "CPTEC", "w": "Windguru", "r": "WRF"}
+NOMES = {"c": "CPTEC", "w": "Windguru", "r": "WRF", "e": "ECMWF"}
 
 def _resolver(A, y):
     """Resolve A x = y (sistema pequeno) por eliminação de Gauss."""
@@ -214,7 +234,8 @@ def _fit(pares, fontes, metodo):
         return base
     return dict(zip(F, x))
 
-def aprender(P, M, hoje):
+def aprender(P, M, hoje, so=None):
+    """so: fontes que podem entrar na mistura (padrão: todas)."""
     dias = []
     for d in sorted(P):
         if d not in M or d >= hoje: continue
@@ -226,7 +247,7 @@ def aprender(P, M, hoje):
         xs = [(p[f], m, w) for _, p, m, w in dias if p.get(f) is not None]
         if xs: out["erros"][f] = {"n": len(xs), "erro": round(sum(w * abs(v - m) for v, m, w in xs) / sum(w for *_, w in xs), 1)}
     # usa o maior conjunto de fontes com pelo menos 5 dias completos
-    for fontes in (("c", "w", "r"), ("c", "w"), ("w", "r"), ("c", "r")):
+    for fontes in ((so,) if so else (("c", "w", "r"), ("c", "w"), ("w", "r"), ("c", "r"))):
         pares = [({f: p[f] for f in fontes}, m, w) for _, p, m, w in dias if all(p.get(f) is not None for f in fontes)]
         if len(pares) >= 5 or fontes == ("c", "w"):
             break
@@ -277,9 +298,18 @@ def main():
         erro = conferir_wg(W, agora)
         if erro: falhas.append(f"Windguru {k} ({erro})")
         else: prev["wg"][k] = W
+    # ECMWF: só nos spots de viagem, lido na página do Windguru
+    prev["ec"] = dict(antiga.get("ec", {}))
+    for k in (s["wg"] for s in SPOTS.values() if "e" in s.get("fontes", ())):
+        E = (ent.get("ec") or {}).get(k)
+        erro = "não lido" if E is None else conferir_ec(E, agora)
+        if erro: falhas.append(f"ECMWF {k} ({erro})")
+        else: prev["ec"][k] = E
     # medições: confere antes de usar; reprovada = descartada
     for chave, nome, fn in (("estacao_lagoa", "Estação Lagoa", lambda x: conferir_estacao(x, hoje)),
                             ("clima_lagoa", "Clima Lagoa", conferir_clima),
+                            ("estacao_cumbuco", "Estação Cumbuco", lambda x: conferir_estacao(x, hoje)),
+                            ("clima_cumbuco", "Clima Cumbuco", conferir_clima),
                             ("inmet_a001", "INMET A001", lambda x: conferir_inmet(x, hoje))):
         if ent.get(chave) is None: continue
         erro = fn(ent[chave])
@@ -297,7 +327,7 @@ def main():
 
     # ---------- previsão anterior (para mostrar a tendência no app) ----------
     # guarda as fontes da última leitura DIFERENTE desta; se nada mudou, mantém a anterior que já havia
-    fontes = lambda x: {k: x.get(k) or {} for k in ("cptec", "wg", "wrf")}
+    fontes = lambda x: {k: x.get(k) or {} for k in ("cptec", "wg", "wrf", "ec")}
     sem_hora = lambda f: {k: {s: {c: v for c, v in d.items() if c != "lido"} for s, d in g.items()} for k, g in f.items()}
     if antiga.get("cptec") or antiga.get("wg"):
         if sem_hora(fontes(antiga)) != sem_hora(fontes(prev)):
@@ -311,9 +341,12 @@ def main():
     for sid, s in SPOTS.items():
         ch, wh = cptec_horas(prev["cptec"].get(s["cp"])), wg_horas(prev["wg"].get(s["wg"]))
         rh = wrf_horas(prev["wrf"].get(s["cp"]))
+        eh = wg_horas(prev["ec"].get(s["wg"]))
         P = hist["prev"].setdefault(sid, {})
         for d in (hoje.isoformat(), amanha):
             rv, rm = dia(rh, d)
+            _, em = dia(eh, d)
+            if d in P and em is not None and "e" not in P[d] and d > hoje.isoformat(): P[d]["e"] = em
             if d in P:  # guarda só a primeira previsão (feita com antecedência)
                 if "r" not in P[d] and rm is not None:
                     P[d]["r"] = round(rm, 1); P[d]["rh"] = [None if v is None else round(v, 1) for v in rv]
@@ -323,14 +356,15 @@ def main():
             P[d] = {"c": round(cm, 1) if cm is not None else None, "w": wm,
                     "r": round(rm, 1) if rm is not None else None, "rh": [None if v is None else round(v, 1) for v in rv],
                     "ch": [None if v is None else round(v, 1) for v in cv], "wh": wv,
-                    "feito": prev["lido"], "antec": "mesmo dia" if d == hoje.isoformat() else "véspera"}
+                    **({"e": em} if em is not None else {}), "feito": prev["lido"], "antec": "mesmo dia" if d == hoje.isoformat() else "véspera"}
 
-    # medições: lagoa (pico diário da estação)
-    M = hist["med"].setdefault("lagoa-formosa", {})
-    for mes, dias in (ent.get("estacao_lagoa") or {}).items():
-        for dd, v in dias.items():
-            d = f"{mes}-{int(dd):02d}"
-            if v is not None and d < hoje.isoformat(): M[d] = {"max": float(v)}
+    # medições: pico diário das estações do Windguru
+    for sid, chave in (("lagoa-formosa", "estacao_lagoa"), ("cumbuco", "estacao_cumbuco"), ("cauipe", "estacao_cumbuco")):
+        M = hist["med"].setdefault(sid, {})
+        for mes, dias in (ent.get(chave) or {}).items():
+            for dd, v in dias.items():
+                d = f"{mes}-{int(dd):02d}"
+                if v is not None and d < hoje.isoformat(): M[d] = {"max": float(v)}
     # medições: Paranoá (INMET A001 horário, UTC)
     M = hist["med"].setdefault("paranoa", {})
     for d, linhas in (ent.get("inmet_a001") or {}).items():
@@ -346,6 +380,7 @@ def main():
             if sum(v is not None for v in vals) < 8: continue
             M[dloc] = {"max": round(max(v for v in vals if v is not None), 1), "h": [None if v is None else round(v, 1) for v in vals]}
     if ent.get("clima_lagoa"): hist["clima"]["lagoa-formosa"] = ent["clima_lagoa"]
+    if ent.get("clima_cumbuco"): hist["clima"]["cumbuco"] = hist["clima"]["cauipe"] = ent["clima_cumbuco"]
     ontem = (hoje - dt.timedelta(days=1)).isoformat()
     ml = hist.setdefault("med_lido", {})
     if ent.get("estacao_lagoa"): ml["lagoa"] = ontem
@@ -362,7 +397,7 @@ def main():
     for sid in SPOTS:
         P, M = hist["prev"].get(sid, {}), hist["med"].get(sid, {})
         aj = {}
-        for src in ("c", "w", "r"):
+        for src in ("c", "w", "r", "e"):
             pares = [(P[d][src], M[d]["max"]) for d in sorted(P) if d in M and P[d].get(src) is not None and P[d][src] >= 2][-30:]
             n = len(pares)
             if not n: aj[src] = {"n": 0}; continue
@@ -373,7 +408,15 @@ def main():
             vies = sum(p - m for p, m in pares) / n
             aj[src] = {"n": n, "k": round(k, 3), "erro": round(e0, 1), "erro_aj": round(e1, 1), "vies": round(vies, 1), "usar": n >= 5}
         hist["ajuste"][sid] = aj
-    hist["modelo"] = {sid: aprender(hist["prev"].get(sid, {}), hist["med"].get(sid, {}), hoje.isoformat()) for sid in SPOTS}
+    hist["modelo"] = {sid: aprender(hist["prev"].get(sid, {}), hist["med"].get(sid, {}), hoje.isoformat(), s.get("fontes"))
+                      for sid, s in SPOTS.items()}
+    for sid, s in SPOTS.items():  # poucos dias próprios: usa o ajuste do spot vizinho
+        pai = s.get("herda")
+        if pai and not hist["modelo"][sid]["usar"] and hist["modelo"][pai]["usar"]:
+            hist["modelo"][sid] = {**hist["modelo"][pai], "herdado": SPOTS[pai]["nome"]}
+        if pai:  # fator de cada fonte: idem
+            for f, a in hist["ajuste"][pai].items():
+                if a.get("usar") and not hist["ajuste"][sid].get(f, {}).get("usar"): hist["ajuste"][sid][f] = a
     hist["atualizado"] = prev["lido"]
 
     with open(os.path.join(out_dir, "previsao.json"), "w") as f: json.dump(prev, f, separators=(",", ":"))
@@ -392,7 +435,8 @@ def main():
             d = (hoje + dt.timedelta(days=i)).isoformat()
             _, cm = dia(ch, d); _, wm = dia(wh, d)
             _, rm = dia(rh, d)
-            picos.append((f"{d[8:]}/{d[5:7]} CPTEC {cm * kc:.0f} · WG {wm * kw:.0f}" if cm is not None and wm is not None else f"{d[8:]}/{d[5:7]} sem dados") + (f" · WRF {rm:.0f}" if rm is not None else ""))
+            _, em = dia(wg_horas(prev["ec"].get(s["wg"])), d)
+            picos.append((f"{d[8:]}/{d[5:7]} CPTEC {cm * kc:.0f} · WG {wm * kw:.0f}" if cm is not None and wm is not None else f"{d[8:]}/{d[5:7]} sem dados") + (f" · WRF {rm:.0f}" if rm is not None else "") + (f" · ECMWF {em:.0f}" if em is not None else ""))
             run = best = 0; ini = None; janela = None
             for h in range(H0, H1 + 1):
                 t = f"{d}T{h:02d}:00"; c = ch.get(t); w = wh.get(t)

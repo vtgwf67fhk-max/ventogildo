@@ -3,9 +3,10 @@
 Uso: python3 ler_fontes.py entrada.json
 
 - CPTEC multimodelo: baixa o JSON da API pública do CPTEC.
-- Windguru (previsão WG e estação 16542): abre as páginas num Chrome sem tela (Playwright) e lê
+- Windguru (previsão WG e estações 16542 e 2653): abre as páginas num Chrome sem tela (Playwright) e lê
   o que a página mostra: células da tabela WG (cada uma traz o horário em unixtime) e os rótulos
   do calendário "Rideable days" e do gráfico "Wind by hour of the day".
+- ECMWF para os spots de viagem: outra tabela da mesma página do Windguru.
 - INMET A001: a tabela do INMET pede reCAPTCHA; tenta, e se não sair em 40 s fica de fora.
 Bloco que falhar fica fora do entrada.json: o atualizar.py reaproveita o dado anterior.
 
@@ -17,7 +18,9 @@ import json, sys, os, re, html, urllib.request, datetime as dt
 TZ = dt.timezone(dt.timedelta(hours=-3))
 CPTEC = ("2387", "2436", "4749")
 WG = ("30317", "1352197", "68535", "209220")
-ESTACAO = "16542"
+VIAGEM = ("68535", "209220")  # nestes lê também o ECMWF, na mesma página
+ESTACAO = "16542"          # Lagoa Formosa
+ESTACAO_CUMBUCO = "2653"   # praia do Cumbuco (serve também para o Cauípe, a uns 5 km)
 UA = {"User-Agent": "Mozilla/5.0 (Ventogildo)"}
 
 
@@ -68,6 +71,22 @@ def ler_wg(pg, k):
     return out
 
 
+def ler_ecmwf(pg):
+    """ECMWF (IFS-HRES 9 km, o modelo padrão do Windy): outra tabela da página já aberta por ler_wg."""
+    sel = "[data-id_model='117']"
+    pg.wait_for_selector(f"{sel} tr[id$='_WINDSPD'] td", timeout=30000)
+    s = html.unescape(pg.inner_html(sel))
+    def linha(nome):
+        m = re.search(r'<tr id="tabid_\d+_0_%s".*?</tr>' % nome, s, re.S)
+        return {int(u): num(v) for u, v in re.findall(r'<td[^>]*?"unixtime":(\d+)[^>]*>(.*?)</td>', m.group(0), re.S)} if m else {}
+    ws, wg = linha("WINDSPD"), linha("GUST")
+    us = sorted(u for u, v in ws.items() if v is not None)
+    run = re.search(r"init: ([^<]+)", s)
+    return {"run": run.group(1).strip() if run else "",
+            "t": [dt.datetime.fromtimestamp(u, TZ).strftime("%Y-%m-%dT%H:00") for u in us],
+            "ws": [ws[u] for u in us], "wg": [wg.get(u) for u in us]}
+
+
 MESES = {m: i for i, m in enumerate(["January", "February", "March", "April", "May", "June", "July",
                                      "August", "September", "October", "November", "December"], 1)}
 
@@ -82,8 +101,8 @@ def picos_do_mes(s):
     return {str(int(d)): int(v) for d, v in re.findall(r'title="(\d+)\. · max (\d+) knots', s)}
 
 
-def ler_estacao(pg, hoje):
-    pg.goto(f"https://www.windguru.cz/station/{ESTACAO}/stats", timeout=60000)
+def ler_estacao(pg, hoje, estacao=ESTACAO):
+    pg.goto(f"https://www.windguru.cz/station/{estacao}/stats", timeout=60000)
     pg.wait_for_selector("text=Rideable days", timeout=60000)
     pg.wait_for_timeout(2000)
     s = pg.content()
@@ -132,7 +151,7 @@ def main():
     saida = sys.argv[1] if len(sys.argv) > 1 else "entrada.json"
     agora = dt.datetime.now(dt.timezone.utc)
     hoje = agora.astimezone(TZ).date()
-    ent = {"agora": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": {}, "wg": {}}
+    ent = {"agora": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": {}, "wg": {}, "ec": {}}
     erros = []
     for k in CPTEC:
         try: ent["cptec"][k] = ler_cptec(k)
@@ -145,18 +164,28 @@ def main():
                 try: ent["wg"][k] = ler_wg(pg, k); break
                 except Exception as e:
                     if tentativa == 2: erros.append(f"Windguru {k}: {e}")
+            if k in VIAGEM and k in ent["wg"]:
+                try: ent["ec"][k] = ler_ecmwf(pg)
+                except Exception as e: erros.append(f"ECMWF {k}: {str(e).splitlines()[0]}")
         try:
             est, clima = ler_estacao(pg, hoje)
             if est: ent["estacao_lagoa"] = est
             if clima: ent["clima_lagoa"] = clima
         except Exception as e: erros.append(f"Estação Lagoa: {e}")
+        try:
+            est, clima = ler_estacao(pg, hoje, ESTACAO_CUMBUCO)
+            if est: ent["estacao_cumbuco"] = est
+            if clima: ent["clima_cumbuco"] = clima
+        except Exception as e: erros.append(f"Estação Cumbuco: {e}")
         try: ent["inmet_a001"] = ler_inmet(pg, (hoje - dt.timedelta(days=1)).isoformat())
         except Exception as e: erros.append(f"INMET A001: {str(e).splitlines()[0]}")
         b.close()
     with open(saida, "w") as f: json.dump(ent, f)
     for k, v in ent["cptec"].items(): print(f"CPTEC {k}: rodada {v['run']}, {len(v['vent'])} h")
     for k, v in ent["wg"].items(): print(f"Windguru {k}: {v['upd']}, {len(v['t'])} horários")
+    for k, v in ent["ec"].items(): print(f"ECMWF {k}: {v['run']}, {len(v['t'])} horários")
     if "estacao_lagoa" in ent: print("Estação Lagoa:", {m: len(d) for m, d in ent["estacao_lagoa"].items()}, "dias")
+    if "estacao_cumbuco" in ent: print("Estação Cumbuco:", {m: len(d) for m, d in ent["estacao_cumbuco"].items()}, "dias")
     for e in erros: print("NÃO LIDO:", e)
 
 
