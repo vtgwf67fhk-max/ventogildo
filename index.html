@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ventogildo</title>
-<meta name="versao" content="2026-12-29.4">
+<meta name="versao" content="2026-12-31.1">
 <meta name="claude:search" content="Ventogildo: app de vento para wingfoil que cruza a previsão multimodelo do CPTEC com a do Windguru, hora a hora, para cada spot, a partir de leituras feitas duas vezes por dia. Mostra a melhor janela para velejar nos próximos 5 dias entre todos os spots, vento médio, rajada, direção, nebulosidade e chance de chuva. Tem diário de sessões e cadastro de spots, com visual inspirado em Brasília: Lago Paranoá e Ponte JK. Modo viagem para a Lagoa do Cauípe (CE), que indica a Wing do dia. Aprende sozinho comparando as previsões com o vento medido nas estações.">
 <meta name="theme-color" content="#1747a6">
 <link rel="manifest" href="manifest.webmanifest">
@@ -206,12 +206,12 @@ const DEF=[
   // modo viagem. mare = praia, cruza com maré e ondas; terra = direções de vento que sopram da terra para o mar;
   // fora = fontes do CPTEC, que não aparecem nem entram na Final aqui; troca = vento médio (nós) a partir do qual a Wing menor é a indicada
   // lagoa: água lisa e sem maré; a medição é da estação na praia de Cumbuco
-  {id:'cauipe',name:'Lagoa do Cauípe',uf:'CE',lat:-3.59,lon:-38.77,min:10,max:28,cp:{id:4749,name:'Caucaia',uf:'CE'},wg:'209220',st:'2653',stn:'Cumbuco Ocean View, a uns 5 km',viagem:true,dias:8,h1:16,nota:'A lagoa é rasa em vários trechos: confira a profundidade para o foil com uma escola local antes de entrar.',wings:['5.0','6.5'],fora:['c','r'],troca:16}];
+  {id:'cauipe',name:'Lagoa do Cauípe',uf:'CE',lat:-3.59,lon:-38.77,min:10,max:28,cp:{id:4749,name:'Caucaia',uf:'CE'},wg:'209220',st:'2653',stn:'Cumbuco Ocean View, a uns 5 km',viagem:true,dias:8,h1:16,nota:'A lagoa é rasa em vários trechos: confira a profundidade para o foil com uma escola local antes de entrar.',wings:['5.0','6.5'],fora:['c','r'],troca:15}];
 // a praia de Cumbuco saiu do app: quem a tinha salva ou aberta passa para a Lagoa do Cauípe
 const FORA=['cumbuco'],salvos=LS.get('spots',DEF),saiu=salvos.some(s=>FORA.includes(s.id));
 if(saiu)LS.set('tem:cauipe',false);if(FORA.includes(LS.get('cur','')))LS.set('cur','cauipe');
 let spots=salvos.filter(s=>!FORA.includes(s.id)).map(s=>{const d=DEF.find(x=>x.id===s.id),u=LS.get('wgset:'+s.id,false);
-  const o={lat:d?d.lat:-15.79,lon:d?d.lon:-47.86,max:30,cp:d?d.cp:null,wg:'',st:'',stn:'',min:10,...s,mare:!!d?.mare,fora:d?.fora};if(o.troca===18&&!LS.get('troca16',false))o.troca=16;
+  const o={lat:d?d.lat:-15.79,lon:d?d.lon:-47.86,max:30,cp:d?d.cp:null,wg:'',st:'',stn:'',min:10,...s,mare:!!d?.mare,fora:d?.fora};if([16,18].includes(o.troca)&&!LS.get('troca15',false))o.troca=15;
   if(o.max>40)o.max=30;
   if(d&&!o.wg&&d.wg)o.wg=d.wg;
   if(d&&!u){if(!o.st&&d.st){o.st=d.st;o.stn=d.stn}if(o.min===12)o.min=10}return o});
@@ -227,7 +227,7 @@ let logs=LS.get('logs',[]);
 let D={},DA={},st={},busy=false,cities=null,undo=null,toastT=0,nonce=Date.now();
 const spot=id=>spots.find(s=>s.id===(id||cur))||spots[0];
 const emViagem=()=>!!spot().viagem;
-if(!LS.get('troca16',false)){if(LS.get('spots',null))LS.set('spots',spots);LS.set('troca16',true)}
+if(!LS.get('troca15',false)){if(LS.get('spots',null))LS.set('spots',spots);LS.set('troca15',true)}
 const saveSpots=()=>LS.set('spots',spots);
 
 /* ---------- fetch ---------- */
@@ -303,7 +303,7 @@ const maresTxt=ds=>{const a=msBR(ds+'T05:00'),b=msBR(ds+'T19:00');return extremo
 // qual Wing levar, pelo vento médio e pela rajada da janela
 function wing(s,v){
   if(!s.wings||!v||v.f==null||v.r==='fraco')return null;
-  const[P,G]=s.wings,f=Math.round(v.f),g=Math.round(v.g??0),k=s.troca||16;
+  const[P,G]=s.wings,f=Math.round(v.f),g=Math.round(v.g??0),k=s.troca||15;
   if(f>=k||g>=k+7)return{w:P,t:f>=k?`vento médio de ${f} nós pede a menor`:`rajada de ${g} nós pede a menor`};
   if(f>=k-2||g>=k+5)return{w:G,t:`leve a ${P} de reserva: se o vento subir de ${k} nós, troque`};
   return{w:G,t:`vento médio de ${f} nós, pode deixar a ${P}`};
@@ -664,7 +664,7 @@ document.addEventListener('submit',e=>{
     else if(!s.cp||q.value!==s.cp.name+' · '+s.cp.uf){toast('Escolha a cidade do CPTEC na lista de sugestões');return}
     const stn=v('st').replace(/\D/g,'');if(stn!==s.st)s.stn='';
     Object.assign(s,{name:v('name').trim()||s.name,uf:v('uf').trim().toUpperCase(),lat:+v('lat'),lon:+v('lon'),min:+v('min')||10,max:+v('max')||30,wg:v('wg').replace(/\D/g,''),st:stn,cp});
-    if(f.elements.troca)s.troca=+v('troca')||16;
+    if(f.elements.troca)s.troca=+v('troca')||15;
     saveSpots();LS.set('wgset:'+s.id,true);toast('Spot salvo');loadAll();
   }
 });

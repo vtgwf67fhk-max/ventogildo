@@ -25,7 +25,7 @@ responda e escreva tudo (textos do app, commits) em português.
 - Único spot de viagem: Lagoa do Cauípe (só vento e Wing). A praia de Cumbuco saiu a pedido do usuário; `?viagem`,
   `?viagem=cumbuco` e quem a tinha salva abrem no Cauípe (`FORA` no `index.html`).
 - As regras de praia (`mare:true`: maré calculada em `MARE`, ondas, vento da terra) seguem no código, sem spot que as use.
-- Wing 6.5 ou 5.0: troca em `troca` nós de média (16) ou `troca + 7` de rajada; ajustável em Spots.
+- Wing 6.5 ou 5.0: troca em `troca` nós de média (15, calibrado com sessões reais) ou `troca + 7` de rajada; ajustável em Spots.
 - Vento da viagem = Windguru (`w`) e ECMWF (`e`, IFS-HRES 9 km, o modelo padrão do Windy, lido em outra tabela da mesma página do
   Windguru; fica em `previsao.json` → `ec`). O usuário pediu para tirar o CPTEC daqui: `fora:['c','r']` no app, `fontes: ("w", "e")` em
   `atualizar.py`; ele só fornece nuvens e chuva. O Cauípe `herda` os fatores aprendidos em
