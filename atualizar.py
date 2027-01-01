@@ -31,15 +31,20 @@ MINIMO = 10             # nós, para o aviso
 SPOTS = {
     "paranoa": {"nome": "Paranoá", "cp": "2387", "wg": "30317", "med": "INMET A001 (Brasília, em terra)"},
     "lagoa-formosa": {"nome": "Lagoa Formosa", "cp": "2436", "wg": "1352197", "med": "estação Pontal da Lagoa"},
-    # modo viagem: sem aviso de janela. O multimodelo do CPTEC é de Caucaia, no interior, e fica muito
-    # abaixo do vento do litoral; o usuário pediu para deixar o CPTEC fora daqui: a mistura usa
-    # Windguru (w) e ECMWF (e), o modelo padrão do Windy.
-    # sem estação na lagoa: usa a de Cumbuco e, até ter 5 dias próprios, o que o app aprendeu lá
+}
+# modo viagem desligado: True traz de volta os spots de viagem, aqui e em ler_fontes.py (ligue também no index.html)
+VIAGEM = False
+# sem aviso de janela. O multimodelo do CPTEC é de Caucaia, no interior, e fica muito abaixo do vento
+# do litoral; o usuário pediu para deixar o CPTEC fora daqui: a mistura usa Windguru (w) e ECMWF (e),
+# o modelo padrão do Windy.
+# sem estação na lagoa: usa a de Cumbuco e, até ter 5 dias próprios, o que o app aprendeu lá
+SPOTS_VIAGEM = {
     "cauipe": {"nome": "Lagoa do Cauípe", "cp": "4749", "wg": "209220", "med": "estação Cumbuco Ocean View (a uns 5 km)",
                "aviso": False, "fontes": ("w", "e"), "herda": "cumbuco"},
 }
-# spots que saíram do app: sem previsão nova, mas o histórico deles ainda ensina quem os "herda"
-ANTIGOS = {"cumbuco": {"nome": "Cumbuco", "fontes": ("w", "e")}}
+if VIAGEM: SPOTS.update(SPOTS_VIAGEM)
+# spots fora da previsão: o histórico deles fica guardado e ainda ensina quem os "herda"
+ANTIGOS = {"cumbuco": {"nome": "Cumbuco", "fontes": ("w", "e")}, **({} if VIAGEM else SPOTS_VIAGEM)}
 APRENDE = {**SPOTS, **ANTIGOS}
 CPS = list(dict.fromkeys(s["cp"] for s in SPOTS.values()))
 WGS = [s["wg"] for s in SPOTS.values()]
@@ -281,7 +286,7 @@ def main():
     hoje = agora.astimezone(TZ).date()
 
     # ---------- previsao.json ----------
-    prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": dict(antiga.get("cptec", {})), "wg": {k: v for k, v in antiga.get("wg", {}).items() if k in WGS}}
+    prev = {"lido": agora.strftime("%Y-%m-%dT%H:%M:%SZ"), "cptec": {k: v for k, v in antiga.get("cptec", {}).items() if k in CPS}, "wg": {k: v for k, v in antiga.get("wg", {}).items() if k in WGS}}
     falhas, sem = [], set(ent.get("sem_mudanca") or [])
     for k in CPS:
         C = (ent.get("cptec") or {}).get(k)
@@ -316,7 +321,7 @@ def main():
         erro = fn(ent[chave])
         if erro: falhas.append(f"{nome} ({erro})"); ent[chave] = None
     # WRF do CPTEC: lido direto do meteograma (imagem), sem navegador
-    prev["wrf"] = dict(antiga.get("wrf", {}))
+    prev["wrf"] = {k: v for k, v in antiga.get("wrf", {}).items() if k in CPS}
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import wrf_meteograma

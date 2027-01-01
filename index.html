@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ventogildo</title>
-<meta name="versao" content="2026-12-31.1">
-<meta name="claude:search" content="Ventogildo: app de vento para wingfoil que cruza a previsão multimodelo do CPTEC com a do Windguru, hora a hora, para cada spot, a partir de leituras feitas duas vezes por dia. Mostra a melhor janela para velejar nos próximos 5 dias entre todos os spots, vento médio, rajada, direção, nebulosidade e chance de chuva. Tem diário de sessões e cadastro de spots, com visual inspirado em Brasília: Lago Paranoá e Ponte JK. Modo viagem para a Lagoa do Cauípe (CE), que indica a Wing do dia. Aprende sozinho comparando as previsões com o vento medido nas estações.">
+<meta name="versao" content="2027-01-01.1">
+<meta name="claude:search" content="Ventogildo: app de vento para wingfoil que cruza a previsão multimodelo do CPTEC com a do Windguru, hora a hora, para cada spot, a partir de leituras feitas duas vezes por dia. Mostra a melhor janela para velejar nos próximos 5 dias entre todos os spots, vento médio, rajada, direção, nebulosidade e chance de chuva. Tem diário de sessões e cadastro de spots, com visual inspirado em Brasília: Lago Paranoá e Ponte JK. Aprende sozinho comparando as previsões com o vento medido nas estações.">
 <meta name="theme-color" content="#1747a6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
@@ -148,6 +148,7 @@ nav button[aria-selected=true]{background:color-mix(in srgb,var(--blue2) 14%,tra
 .toast button{background:transparent;border:0;color:var(--ipe);font-weight:700;min-height:36px;padding:0 8px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){.ref.busy svg{animation:none}}
+#trip[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -200,24 +201,26 @@ const RT={bom:'Pode ir',quase:'Arriscado ir',fraco:'Fique em casa',forte:'Arrisc
 const H0=7,H1=18;
 
 /* ---------- spots ---------- */
+const VIAGEM=false; // modo viagem desligado: true traz de volta os spots de viagem (ligue também em atualizar.py)
 const DEF=[
   {id:'lagoa-formosa',name:'Lagoa Formosa',uf:'GO',lat:-15.45,lon:-47.32,min:10,max:30,cp:{id:2436,name:'Planaltina',uf:'GO'},wg:'1352197',st:'16542',stn:'Pontal da Lagoa'},
   {id:'paranoa',name:'Paranoá · Concha Acústica',uf:'DF',lat:-15.791,lon:-47.858,min:10,max:30,cp:{id:2387,name:'Brasília',uf:'DF'},wg:'30317',st:'',stn:''},
   // modo viagem. mare = praia, cruza com maré e ondas; terra = direções de vento que sopram da terra para o mar;
   // fora = fontes do CPTEC, que não aparecem nem entram na Final aqui; troca = vento médio (nós) a partir do qual a Wing menor é a indicada
   // lagoa: água lisa e sem maré; a medição é da estação na praia de Cumbuco
-  {id:'cauipe',name:'Lagoa do Cauípe',uf:'CE',lat:-3.59,lon:-38.77,min:10,max:28,cp:{id:4749,name:'Caucaia',uf:'CE'},wg:'209220',st:'2653',stn:'Cumbuco Ocean View, a uns 5 km',viagem:true,dias:8,h1:16,nota:'A lagoa é rasa em vários trechos: confira a profundidade para o foil com uma escola local antes de entrar.',wings:['5.0','6.5'],fora:['c','r'],troca:15}];
+  {id:'cauipe',name:'Lagoa do Cauípe',uf:'CE',lat:-3.59,lon:-38.77,min:10,max:28,cp:{id:4749,name:'Caucaia',uf:'CE'},wg:'209220',st:'2653',stn:'Cumbuco Ocean View, a uns 5 km',viagem:true,dias:8,h1:16,nota:'A lagoa é rasa em vários trechos: confira a profundidade para o foil com uma escola local antes de entrar.',wings:['5.0','6.5'],fora:['c','r'],troca:15}].filter(s=>VIAGEM||!s.viagem);
 // a praia de Cumbuco saiu do app: quem a tinha salva ou aberta passa para a Lagoa do Cauípe
 const FORA=['cumbuco'],salvos=LS.get('spots',DEF),saiu=salvos.some(s=>FORA.includes(s.id));
 if(saiu)LS.set('tem:cauipe',false);if(FORA.includes(LS.get('cur','')))LS.set('cur','cauipe');
-let spots=salvos.filter(s=>!FORA.includes(s.id)).map(s=>{const d=DEF.find(x=>x.id===s.id),u=LS.get('wgset:'+s.id,false);
+if(!VIAGEM)LS.set('tem:cauipe',false); // se religar, o spot volta para a lista salva
+let spots=salvos.filter(s=>!FORA.includes(s.id)&&(VIAGEM||!s.viagem)).map(s=>{const d=DEF.find(x=>x.id===s.id),u=LS.get('wgset:'+s.id,false);
   const o={lat:d?d.lat:-15.79,lon:d?d.lon:-47.86,max:30,cp:d?d.cp:null,wg:'',st:'',stn:'',min:10,...s,mare:!!d?.mare,fora:d?.fora};if([16,18].includes(o.troca)&&!LS.get('troca15',false))o.troca=15;
   if(o.max>40)o.max=30;
   if(d&&!o.wg&&d.wg)o.wg=d.wg;
   if(d&&!u){if(!o.st&&d.st){o.st=d.st;o.stn=d.stn}if(o.min===12)o.min=10}return o});
 for(const v of DEF.filter(x=>x.viagem))if(!LS.get('tem:'+v.id,false)){if(!spots.some(s=>s.id===v.id))spots.push({...v});LS.set('tem:'+v.id,true)}
 if(!spots.length)spots=DEF.map(s=>({...s}));
-let cur=LS.get('cur',spots[0].id);if(!spots.some(s=>s.id===cur))cur=spots[0].id;
+let cur=LS.get('cur',spots[0].id);if(!spots.some(s=>s.id===cur)){const c=LS.get('casa','');cur=spots.some(s=>s.id===c)?c:spots[0].id;LS.set('cur',cur)}
 // link direto: ...?viagem abre já no modo viagem; ...?viagem=cauipe abre nesse spot
 let direto=false;{const u=new URL(location.href),v=spots.find(s=>s.viagem&&s.id===u.searchParams.get('viagem'))||spots.find(s=>s.viagem);
   if(u.searchParams.has('viagem')){if(v){if(!spots.find(s=>s.id===cur)?.viagem)LS.set('casa',cur);cur=v.id;LS.set('cur',cur);direto=true}

@@ -19,6 +19,8 @@ responda e escreva tudo (textos do app, commits) em português.
 
 ## Modo viagem
 
+- **Desligado** a pedido do usuário. Para religar: `VIAGEM=true` no `index.html` e `VIAGEM = True` em `atualizar.py`
+  (o `ler_fontes.py` segue este). O código e o histórico do Cauípe ficaram guardados; as regras abaixo valem quando ligado.
 - Spot com `viagem:true` em `DEF`. O botão ✈ no cabeçalho entra e sai; em casa, o resumo ignora os spots de viagem.
 - Link direto: `https://vtgwf67fhk-max.github.io/ventogildo/?viagem`. `renovar()` recarrega a página quando o site
   tem versão mais nova (o iPhone guarda a antiga em cache): **mude `<meta name="versao">` a cada mudança no `index.html`**.

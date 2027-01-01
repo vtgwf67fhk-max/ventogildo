@@ -14,11 +14,12 @@ Precisa de: pip install playwright pillow, e um Chrome/Chromium (usa /usr/bin/go
 existir; senão `python3 -m playwright install chromium`).
 """
 import json, sys, os, re, html, urllib.request, datetime as dt
+from atualizar import VIAGEM as LIGADO  # modo viagem ligado ou não
 
 TZ = dt.timezone(dt.timedelta(hours=-3))
-CPTEC = ("2387", "2436", "4749")
-WG = ("30317", "1352197", "209220")
-VIAGEM = ("209220",)  # nestes lê também o ECMWF, na mesma página
+VIAGEM = ("209220",) if LIGADO else ()  # nestes lê também o ECMWF, na mesma página
+CPTEC = ("2387", "2436") + (("4749",) if LIGADO else ())
+WG = ("30317", "1352197") + VIAGEM
 ESTACAO = "16542"          # Lagoa Formosa
 ESTACAO_CUMBUCO = "2653"   # praia do Cumbuco: medição usada para o Cauípe, a uns 5 km
 UA = {"User-Agent": "Mozilla/5.0 (Ventogildo)"}
@@ -172,11 +173,12 @@ def main():
             if est: ent["estacao_lagoa"] = est
             if clima: ent["clima_lagoa"] = clima
         except Exception as e: erros.append(f"Estação Lagoa: {e}")
-        try:
-            est, clima = ler_estacao(pg, hoje, ESTACAO_CUMBUCO)
-            if est: ent["estacao_cumbuco"] = est
-            if clima: ent["clima_cumbuco"] = clima
-        except Exception as e: erros.append(f"Estação Cumbuco: {e}")
+        if LIGADO:
+            try:
+                est, clima = ler_estacao(pg, hoje, ESTACAO_CUMBUCO)
+                if est: ent["estacao_cumbuco"] = est
+                if clima: ent["clima_cumbuco"] = clima
+            except Exception as e: erros.append(f"Estação Cumbuco: {e}")
         try: ent["inmet_a001"] = ler_inmet(pg, (hoje - dt.timedelta(days=1)).isoformat())
         except Exception as e: erros.append(f"INMET A001: {str(e).splitlines()[0]}")
         b.close()
