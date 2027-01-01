@@ -27,7 +27,7 @@ responda e escreva tudo (textos do app, commits) em português.
 - Único spot de viagem: Lagoa do Cauípe (só vento e Wing). A praia de Cumbuco saiu a pedido do usuário; `?viagem`,
   `?viagem=cumbuco` e quem a tinha salva abrem no Cauípe (`FORA` no `index.html`).
 - As regras de praia (`mare:true`: maré calculada em `MARE`, ondas, vento da terra) seguem no código, sem spot que as use.
-- Wing 6.5 ou 5.0: troca em `troca` nós de média (15, calibrado com sessões reais) ou `troca + 7` de rajada; ajustável em Spots.
+- Wing: mesma regra de casa (ver Regras do app); na viagem, avisa "pode não decolar" abaixo de 12 nós (`LEVE`).
 - Vento da viagem = Windguru (`w`) e ECMWF (`e`, IFS-HRES 9 km, o modelo padrão do Windy, lido em outra tabela da mesma página do
   Windguru; fica em `previsao.json` → `ec`). O usuário pediu para tirar o CPTEC daqui: `fora:['c','r']` no app, `fontes: ("w", "e")` em
   `atualizar.py`; ele só fornece nuvens e chuva. O Cauípe `herda` os fatores aprendidos em
@@ -77,6 +77,9 @@ Não raspe a API interna do Windguru (pede token); use só o que a página mostr
   **≤6 "Fique em casa"** (vermelho). "Fique em casa" é só para vento fraco.
 - "Pode ir" vira "Arriscado ir" com muitas nuvens baixas/médias (≥50%), chuva provável (≥70%) ou
   rajada final acima do máximo do spot (30 nós).
+- Qual Wing levar (6.5 ou 5.0, `WINGS`), em todos os spots, hora a hora (`wingH`): a 5.0 a partir de `troca` nós de média
+  (`TROCA`, 15, calibrado com sessões reais) ou de `troca + 7` de rajada, esta só com média de 12 ou mais (`LEVE`), porque nos lagos
+  de Brasília a rajada chega ao dobro da média. Se a janela pede as duas, mostra o horário de cada uma. `troca` é ajustável em Spots.
 - Nuvens por altura vêm do WRF; se faltar, do GFS via Open-Meteo (buscado pelo navegador).
   Nuvens baixas/médias atrapalham o vento; céu limpo ou só nuvens altas ajudam.
 - Direção mostrada com seta **e** letras (N, NNE, NE, ENE, L, ESE, SE, SSE, S, SSO, SO, OSO, O, ONO, NO, NNO).
