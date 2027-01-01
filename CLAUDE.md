@@ -59,10 +59,13 @@ Não raspe a API interna do Windguru (pede token); use só o que a página mostr
 ## Fontes e o modelo que aprende
 
 - `c` = CPTEC multimodelo ("Multi"), `w` = Windguru ("WG"), `r` = WRF do meteograma.
+- `e` = ECMWF (IFS-HRES 9 km), outra tabela da página do Windguru, lido em todos os spots. Em casa é só comparação: aparece na
+  grade e na Precisão, e só entra na Final se `aprender()` o escolher (≥10 dias comparados e erro pelo menos 0,2 nó menor com ele).
+  O Paranoá não tem medição, então lá ele fica sempre de fora.
 - `historico.json`: `prev` (pico previsto na véspera por fonte, 9h–18h), `med` (pico medido),
   `ajuste` (fator por fonte), `modelo` (mistura aprendida), `clima` (vento médio por hora da Lagoa).
-- `aprender()` em `atualizar.py`: com ≥5 dias completos, testa média simples, pesos por acerto e
-  (≥12 dias) regressão ridge sem intercepto; escolhe pela validação deixa-um-de-fora; dias
+- `aprender()` em `atualizar.py`: com ≥5 dias completos, testa média simples, pesos por acerto,
+  "melhores" (fator puxado para 1 e sem as fontes que erram mais de 25% além da melhor) e (≥12 dias) regressão ridge sem intercepto; escolhe pela validação deixa-um-de-fora; dias
   recentes pesam mais (meia-vida 20 dias). Resultado em `modelo[spot].coef`.
 
 ## Regras do app (index.html)
