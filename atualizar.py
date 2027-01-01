@@ -199,9 +199,12 @@ def checar(argv):
     print("LER: " + ", ".join(ler) if ler else "NADA NOVO")
 
 # ---------- modelo Ventogildo: mistura aprendida das fontes ----------
-# e = ECMWF (só nos spots de viagem)
+# e = ECMWF: em casa só é comparado, e entra na mistura se provar que acerta mais (ver aprender)
 # Fontes: c = CPTEC multimodelo, w = Windguru, r = WRF do CPTEC (meteograma)
 NOMES = {"c": "CPTEC", "w": "Windguru", "r": "WRF", "e": "ECMWF"}
+CORTE = 1.25        # método "melhores": fica de fora a fonte que erra mais de 25% além da melhor
+PRUDENCIA = 5       # o fator de correção começa em 1, como se já houvesse 5 dias de acerto perfeito
+EC_DIAS, EC_GANHO = 10, 0.2  # o ECMWF só entra com 10 dias comparados e se baixar o erro em 0,2 nó ou mais
 
 def _resolver(A, y):
     """Resolve A x = y (sistema pequeno) por eliminação de Gauss."""
@@ -221,6 +224,15 @@ def _fit(pares, fontes, metodo):
     if metodo == "media":
         return {f: 1 / len(fontes) for f in fontes}
     P = [p[2] for p in pares]; sp = sum(P)
+    if metodo == "melhores":
+        # fator puxado para 1 (poucos dias não bastam para corrigir muito) e só as fontes que mais acertam
+        k, e = {}, {}
+        for f in fontes:
+            den = sum(p[2] * p[0][f] for p in pares); extra = PRUDENCIA * den / sp
+            k[f] = min(2.0, max(0.5, (sum(p[2] * p[1] for p in pares) + extra) / (den + extra))) if den > 0 else 1.0
+            e[f] = sum(p[2] * abs(k[f] * p[0][f] - p[1]) for p in pares) / sp + 0.3
+        inv = {f: 1 / v ** 2 for f, v in e.items() if v <= CORTE * min(e.values())}
+        return {f: k[f] * inv[f] / sum(inv.values()) if f in inv else 0.0 for f in fontes}
     k, inv = {}, {}
     for f in fontes:
         den = sum(p[2] * p[0][f] for p in pares)
@@ -239,6 +251,17 @@ def _fit(pares, fontes, metodo):
     if x is None or any(v < 0 for v in x):  # coeficiente negativo não faz sentido físico
         return base
     return dict(zip(F, x))
+
+def _validar(pares, fontes, metodos):
+    """Deixa um de fora: cada dia é previsto com um modelo que não o viu. Devolve {método: erro médio}."""
+    loo = {}
+    for mt in metodos:
+        errs = []
+        for i, (v, m, w) in enumerate(pares):
+            cf = _fit(pares[:i] + pares[i + 1:], fontes, mt)
+            errs.append((w, abs(sum(cf[f] * v[f] for f in fontes) - m)))
+        loo[mt] = sum(w * e for w, e in errs) / sum(w for w, _ in errs)
+    return loo
 
 def aprender(P, M, hoje, so=None):
     """so: fontes que podem entrar na mistura (padrão: todas)."""
@@ -262,18 +285,22 @@ def aprender(P, M, hoje, so=None):
     if n:
         out["erro_media"] = round(sum(w * abs(sum(v.values()) / len(v) - m) for v, m, w in pares) / sum(w for *_, w in pares), 1)
     if n < 5: return out
-    # validação "deixa um de fora": cada dia é previsto com um modelo que não o viu
-    cands = ["media", "escala"] + (["regressao"] if n >= 12 else [])
-    loo = {}
-    for mt in cands:
-        errs = []
-        for i, (v, m, w) in enumerate(pares):
-            cf = _fit(pares[:i] + pares[i + 1:], fontes, mt)
-            errs.append((w, abs(sum(cf[f] * v[f] for f in fontes) - m)))
-        loo[mt] = sum(w * e for w, e in errs) / sum(w for w, _ in errs)
+    cands = lambda n: ["media", "escala", "melhores"] + (["regressao"] if n >= 12 else [])
+    loo = _validar(pares, fontes, cands(n))
+    # ECMWF em teste: compara a mistura com e sem ele, nos mesmos dias
+    if "e" not in fontes:
+        com = (*fontes, "e")
+        pe = [({f: p[f] for f in com}, m, w) for _, p, m, w in dias if all(p.get(f) is not None for f in com)]
+        out["ecmwf"] = {"n": len(pe), "entra": False}
+        if len(pe) >= EC_DIAS:
+            sem, lc = min(_validar(pe, fontes, cands(len(pe))).values()), _validar(pe, com, cands(len(pe)))
+            entra = sem - min(lc.values()) >= EC_GANHO
+            out["ecmwf"].update({"sem": round(sem, 2), "com": round(min(lc.values()), 2), "entra": entra})
+            if entra: pares, fontes, loo = pe, com, lc; out.update({"n": len(pe), "fontes": list(com)})
     best = min(loo, key=loo.get)
     cf = _fit(pares, fontes, best)
-    out.update({"metodo": best, "coef": {f: round(c, 3) for f, c in cf.items()}, "usar": True,
+    # fonte com peso zero sai da conta: o app não precisa esperar por ela
+    out.update({"metodo": best, "coef": {f: round(c, 3) for f, c in cf.items() if c > 0}, "usar": True,
                 "erro": round(loo[best], 1), "testes": {k: round(v, 1) for k, v in loo.items()}})
     return out
 
@@ -304,9 +331,9 @@ def main():
         erro = conferir_wg(W, agora)
         if erro: falhas.append(f"Windguru {k} ({erro})")
         else: prev["wg"][k] = W
-    # ECMWF: só nos spots de viagem, lido na página do Windguru
+    # ECMWF: lido na página do Windguru de cada spot
     prev["ec"] = {k: v for k, v in antiga.get("ec", {}).items() if k in WGS}
-    for k in (s["wg"] for s in SPOTS.values() if "e" in s.get("fontes", ())):
+    for k in WGS:
         E = (ent.get("ec") or {}).get(k)
         erro = "não lido" if E is None else conferir_ec(E, agora)
         if erro: falhas.append(f"ECMWF {k} ({erro})")
@@ -436,18 +463,19 @@ def main():
         kw = aj["w"]["k"] if aj.get("w", {}).get("usar") else 1
         ch, wh = cptec_horas(prev["cptec"].get(s["cp"])), wg_horas(prev["wg"].get(s["wg"]))
         rh = wrf_horas(prev["wrf"].get(s["cp"]))
+        eh = wg_horas(prev["ec"].get(s["wg"]))
         picos = []
         for i in range(3):
             d = (hoje + dt.timedelta(days=i)).isoformat()
             _, cm = dia(ch, d); _, wm = dia(wh, d)
             _, rm = dia(rh, d)
-            _, em = dia(wg_horas(prev["ec"].get(s["wg"])), d)
+            _, em = dia(eh, d)
             picos.append((f"{d[8:]}/{d[5:7]} CPTEC {cm * kc:.0f} · WG {wm * kw:.0f}" if cm is not None and wm is not None else f"{d[8:]}/{d[5:7]} sem dados") + (f" · WRF {rm:.0f}" if rm is not None else "") + (f" · ECMWF {em:.0f}" if em is not None else ""))
             run = best = 0; ini = None; janela = None
             for h in range(H0, H1 + 1):
                 t = f"{d}T{h:02d}:00"; c = ch.get(t); w = wh.get(t)
                 mo = hist["modelo"].get(sid, {})
-                vals = {"c": c, "w": w, "r": rh.get(t)}
+                vals = {"c": c, "w": w, "r": rh.get(t), "e": eh.get(t)}
                 if mo.get("usar") and all(vals.get(f) is not None for f in mo["coef"]):
                     ok = sum(k * vals[f] for f, k in mo["coef"].items()) >= MINIMO  # previsão aprendida
                 else:  # antes de aprender: média das fontes disponíveis

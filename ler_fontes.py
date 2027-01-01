@@ -6,7 +6,7 @@ Uso: python3 ler_fontes.py entrada.json
 - Windguru (previsão WG e estações 16542 e 2653): abre as páginas num Chrome sem tela (Playwright) e lê
   o que a página mostra: células da tabela WG (cada uma traz o horário em unixtime) e os rótulos
   do calendário "Rideable days" e do gráfico "Wind by hour of the day".
-- ECMWF para os spots de viagem: outra tabela da mesma página do Windguru.
+- ECMWF: outra tabela da mesma página do Windguru.
 - INMET A001: a tabela do INMET pede reCAPTCHA; tenta, e se não sair em 40 s fica de fora.
 Bloco que falhar fica fora do entrada.json: o atualizar.py reaproveita o dado anterior.
 
@@ -17,7 +17,7 @@ import json, sys, os, re, html, urllib.request, datetime as dt
 from atualizar import VIAGEM as LIGADO  # modo viagem ligado ou não
 
 TZ = dt.timezone(dt.timedelta(hours=-3))
-VIAGEM = ("209220",) if LIGADO else ()  # nestes lê também o ECMWF, na mesma página
+VIAGEM = ("209220",) if LIGADO else ()
 CPTEC = ("2387", "2436") + (("4749",) if LIGADO else ())
 WG = ("30317", "1352197") + VIAGEM
 ESTACAO = "16542"          # Lagoa Formosa
@@ -165,7 +165,7 @@ def main():
                 try: ent["wg"][k] = ler_wg(pg, k); break
                 except Exception as e:
                     if tentativa == 2: erros.append(f"Windguru {k}: {e}")
-            if k in VIAGEM and k in ent["wg"]:
+            if k in ent["wg"]:
                 try: ent["ec"][k] = ler_ecmwf(pg)
                 except Exception as e: erros.append(f"ECMWF {k}: {str(e).splitlines()[0]}")
         try:
