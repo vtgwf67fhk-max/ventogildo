@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ventogildo</title>
-<meta name="versao" content="2027-01-01.3">
+<meta name="versao" content="2027-01-01.4">
 <meta name="claude:search" content="Ventogildo: app de vento para wingfoil que cruza a previsão multimodelo do CPTEC com a do Windguru, hora a hora, para cada spot, a partir de leituras feitas duas vezes por dia. Mostra a melhor janela para velejar nos próximos 5 dias entre todos os spots, vento médio, rajada, direção, nebulosidade e chance de chuva. Tem diário de sessões e cadastro de spots, com visual inspirado em Brasília: Lago Paranoá e Ponte JK. Aprende sozinho comparando as previsões com o vento medido nas estações.">
 <meta name="theme-color" content="#1747a6">
 <link rel="manifest" href="manifest.webmanifest">
@@ -419,6 +419,15 @@ function verdict(y){
   if(p.r==='forte')return{r:'forte',t:`Arriscado ir · rajada forte demais às ${p.h}h`,cw:p.cw,w:p.ws,rw:p.rw,f:p.v,g:p.fg,wd:p.wd,h:p.h};
   return{r:'fraco',t:`Fique em casa · pico às ${p.h}h`,cw:p.cw,w:p.ws,rw:p.rw,f:p.v,g:p.fg,wd:p.wd,h:p.h};
 }
+// motivo das horas amarelas quando o dia tem janela verde
+function amarelas(y){
+  if(!y.best)return'';
+  const m=new Map();
+  for(const x of y.hrs){if(x.r!=='quase'&&x.r!=='forte')continue;
+    const k=x.r==='forte'?'rajada forte demais':x.reasons.join(', ')||'vento perto do mínimo',a=m.get(k)||[],u=a[a.length-1];
+    if(u&&u[1]===x.h-1)u[1]=x.h;else a.push([x.h,x.h]);m.set(k,a)}
+  return[...m].map(([k,a])=>`${a.map(([i,f])=>i===f?`${i}h`:`${i}h a ${f}h`).join(', ')}: ${k}`).join(' · ');
+}
 // média e rajada finais em texto curto, para as etiquetas de veredito
 const mr=v=>v&&v.f!=null?`média ${r0(v.f)} · rajada ${r0(v.g)} nós`:'';
 // tendência: compara o dia com a leitura anterior (outra rodada das fontes)
@@ -533,6 +542,7 @@ function prevHTML(){
     return`<article class="day" id="d-${esc(y.ds)}"><div class="dh"><b>${esc(dname(y.ds))}</b><span>${esc(dshort(y.ds))}</span></div>
       <div class="tags"><span class="tag"><i style="background:${color(v.r)}"></i>${esc(v.t)}</span>${mr(v)?`<span class="tag">${esc(mr(v))}</span>`:''}${skyK?`<span class="tag"><i style="background:${skyK==='limpo'||skyK==='altas'?'var(--go)':skyK==='baixas'||skyK==='fechado'?'var(--stay)':'var(--cloud)'}"></i>${SKY[skyK]}</span>`:''}${y.storm?'<span class="tag"><i style="background:var(--tempo)"></i>Risco de chuva ou trovoada</span>':''}${tr?`<span class="tag" title="${esc('Comparado com a previsão lida em '+tr.q)}"><i style="background:${tr.d>0?'var(--go)':tr.d<0?'var(--stay)':'var(--na)'}"></i>${esc(tr.t)}</span>`:''}</div>
       ${s.mare?`<div class="tags"><span class="tag">Maré: ${esc(maresTxt(y.ds))}</span></div>`:''}${kitHTML(wing(s,v,y))}
+      ${amarelas(y)?`<p class="why"><b>Em amarelo</b> · ${esc(amarelas(y))}</p>`:''}
       ${gridHTML(y)}</article>`}).join('');
   const mg=s.cp?`https://s1.cptec.inpe.br/grafico/Modelos/WRF/GHT/meteogramas/PPN/${encodeURIComponent(s.cp.id)}.png?v=${nonce}`:'';
   return heroHTML()+`<main><div class="wrap">
