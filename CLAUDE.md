@@ -85,7 +85,8 @@ Não raspe a API interna do Windguru (pede token); use só o que a página mostr
 - Direção mostrada com seta **e** letras (N, NNE, NE, ENE, L, ESE, SE, SSE, S, SSO, SO, OSO, O, ONO, NO, NNO).
 - Nada de anotação manual: o usuário quer tudo automático.
 - Visual inspirado em Brasília (azul cobalto `#1747a6`, rosa ipê, azulejos, Ponte JK); a
-  caricatura do usuário (`caricatura.png`) é o logo e o ícone (`icon-*.png`, `manifest.webmanifest`).
+  caricatura do usuário (`caricatura.png`) é o logo e o ícone (`icone2-*.png`, `manifest.webmanifest`). O iPhone guarda o ícone pelo endereço:
+  ao trocar a imagem, mude o nome do arquivo. Os `icon-*.png` antigos ficam para atalhos já criados.
 
 ## Testar
 
